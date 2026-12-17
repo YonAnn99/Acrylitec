@@ -645,6 +645,12 @@
         calcularMontoRealTime();
     }
 
+    function escapeHtml(valor) {
+        const div = document.createElement('div');
+        div.textContent = String(valor ?? '');
+        return div.innerHTML;
+    }
+
     function renderCarrito() {
         const tbody = document.querySelector('#tabla-carrito tbody');
         tbody.innerHTML = '';
@@ -662,18 +668,18 @@
 
                 // Construir el texto extra si el producto tiene descripción
                 let detalleHTML = item.producto_detalle
-                    ? `<div class="text-muted" style="font-size: 0.8125rem;">${item.producto_detalle}</div>`
+                    ? `<div class="text-muted" style="font-size: 0.8125rem;">${escapeHtml(item.producto_detalle)}</div>`
                     : '';
 
                 // Mostrar medidas solo si se capturaron (mayor a 0)
                 let medidasHTML = (item.largo > 0 || item.ancho > 0)
-                    ? `<div class="text-num text-muted" style="font-size: 0.75rem; margin-top: 2px;">${item.largo} × ${item.ancho} cm${item.espesor ? ' · ' + item.espesor + ' mm' : ''}${item.minutos_laser > 0 ? ' · ' + item.minutos_laser + ' min' : ''}</div>`
+                    ? `<div class="text-num text-muted" style="font-size: 0.75rem; margin-top: 2px;">${escapeHtml(item.largo)} × ${escapeHtml(item.ancho)} cm${item.espesor ? ' · ' + escapeHtml(item.espesor) + ' mm' : ''}${item.minutos_laser > 0 ? ' · ' + escapeHtml(item.minutos_laser) + ' min' : ''}</div>`
                     : '';
 
                 tbody.innerHTML += `
                 <tr class="${i === nuevoIndice ? 'cart-item-enter' : ''}">
                     <td style="white-space: normal;">
-                        <div style="font-weight: 600;">${item.producto_nombre}</div>
+                        <div style="font-weight: 600;">${escapeHtml(item.producto_nombre)}</div>
                         ${detalleHTML}
                         ${medidasHTML}
                     </td>
@@ -756,7 +762,7 @@
                 // Mostrar advertencia de stock bajo antes de redirigir
                 if (data.alertas_stock && data.alertas_stock.length > 0) {
                     const lista = data.alertas_stock
-                        .map(a => `• ${a.nombre}: ${a.actual} láminas (mín. ${a.minimo})`)
+                        .map(a => `• ${a.nombre}: ${a.actual} piezas (mín. ${a.minimo})`)
                         .join('\n');
                     alert(`⚠️ Pedido guardado correctamente.\n\nLos siguientes materiales están en stock bajo:\n${lista}\n\nRevisa tu inventario.`);
                 }

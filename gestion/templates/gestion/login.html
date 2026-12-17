@@ -46,10 +46,10 @@
                     <p style="margin: 0;">Ingresa con tu usuario del taller.</p>
                 </div>
 
-                {% if form.errors %}
+                {% if error %}
                 <div class="alert alert-danger rv" role="alert" style="margin: 0;">
                     <i class="bi bi-exclamation-circle"></i>
-                    <span>Usuario o contraseña incorrectos.</span>
+                    <span>{{ error }}</span>
                 </div>
                 {% endif %}
 

@@ -44,9 +44,11 @@
                 <td class="hide-mobile">{{ cliente.email|default:"—" }}</td>
                 <td class="hide-mobile text-muted" style="white-space: normal; max-width: 280px;">{{ cliente.direccion|default:"—"|truncatewords:10 }}</td>
                 <td style="text-align: right;">
+                    {% if es_admin %}
                     <a href="{% url 'eliminar_cliente' cliente.id_cliente %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar cliente" aria-label="Eliminar a {{ cliente.nombre }}">
                         <i class="bi bi-trash3"></i>
                     </a>
+                    {% endif %}
                 </td>
             </tr>
             {% empty %}

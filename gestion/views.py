@@ -2,25 +2,39 @@ import os
 import uuid
 import datetime
 import json
-from decimal import Decimal, ROUND_HALF_UP
+import logging
 from collections import defaultdict
-from decimal import Decimal, ROUND_HALF_UP, InvalidOperation  # Agrega InvalidOperation aquí
-from django.core.cache import cache
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.db.models import Q
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
-from django.conf import settings
+from django.utils import timezone
 
 from .models import (
     Materiales, Clientes, Cotizaciones, Productos,
     TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta
-    
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _decimal(valor, default='0'):
+    """Convierte lo que venga del navegador ('12,5', '', None) a Decimal."""
+    texto = str(valor if valor not in (None, '') else default).replace(',', '.').strip()
+    return Decimal(texto)
+
+
+def _entero(valor, default=0):
+    """Convierte a int lo que venga del formulario; lanza ValueError si no es número."""
+    if valor in (None, ''):
+        return default
+    return int(str(valor).strip())
 
 
 # --- VALIDACIONES DE SEGURIDAD ---
@@ -41,6 +55,18 @@ def _obtener_tipo_real(archivo):
     elif cabecera.startswith(b'RIFF') and b'WEBP' in cabecera[:16]:
         return 'webp'
     return None
+
+def _datos_producto(post):
+    """Lee y valida utilidad y precio fijo del formulario de producto."""
+    try:
+        utilidad = _entero(post.get('porcentaje_utilidad'), 40)
+        precio_fijo = _decimal(post.get('precio_fijo')) if post.get('precio_fijo') else None
+    except (ValueError, ArithmeticError):
+        raise ValueError('La utilidad y el precio fijo deben ser números.')
+    if utilidad < 0 or (precio_fijo is not None and precio_fijo < 0):
+        raise ValueError('La utilidad y el precio fijo no pueden ser negativos.')
+    return utilidad, precio_fijo
+
 
 def _validar_imagen(archivo):
     ext = os.path.splitext(archivo.name)[1].lower()
@@ -76,16 +102,24 @@ def crear_producto_rapido(request):
             if not nombre:
                 return JsonResponse({'ok': False, 'error': 'El nombre es obligatorio.'})
 
-            precio_val = Decimal(precio_fijo) if precio_fijo else None
-            
+            try:
+                precio_val = _decimal(precio_fijo) if precio_fijo else None
+                utilidad_val = _entero(utilidad, 40)
+                stock_val = _entero(stock_actual)
+                stock_min_val = _entero(stock_minimo)
+            except (ValueError, ArithmeticError):
+                return JsonResponse({'ok': False, 'error': 'Precio, utilidad y stock deben ser números.'})
+            if (precio_val is not None and precio_val < 0) or utilidad_val < 0 or stock_val < 0 or stock_min_val < 0:
+                return JsonResponse({'ok': False, 'error': 'Los números no pueden ser negativos.'})
+
             # Crear el producto en la base de datos
             nuevo_prod = Productos.objects.create(
                 nombre=nombre,
                 detalle=data.get('descripcion', ''),
-                porcentaje_utilidad=Decimal(utilidad),
+                porcentaje_utilidad=utilidad_val,
                 precio_fijo=precio_val,
-                stock_actual=int(stock_actual),
-                stock_minimo=int(stock_minimo)
+                stock_actual=stock_val,
+                stock_minimo=stock_min_val,
             )
 
             return JsonResponse({
@@ -95,8 +129,9 @@ def crear_producto_rapido(request):
                 'precio_fijo': str(nuevo_prod.precio_fijo) if nuevo_prod.precio_fijo else '',
                 'stock_actual': nuevo_prod.stock_actual
             })
-        except Exception as e:
-            return JsonResponse({'ok': False, 'error': str(e)})
+        except Exception:
+            logger.exception('Error al crear producto rápido')
+            return JsonResponse({'ok': False, 'error': 'No se pudo crear el producto.'})
             
     return JsonResponse({'ok': False, 'error': 'Método no permitido'})
 
@@ -118,9 +153,9 @@ def login_view(request):
             if es_admin(user):
                 return redirect('dashboard')
             else:
-                return redirect('lista_ventas')         
-    else:
-            error='Usuario o contraseña incorrectos.'
+                return redirect('lista_ventas')
+        # Antes el mensaje se asignaba al abrir la página (GET) y nunca al fallar
+        error = 'Usuario o contraseña incorrectos.'
 
     return render(request, 'gestion/login.html', {'error': error})
 
@@ -219,6 +254,7 @@ def crear_cliente(request):
     return render(request, 'gestion/cliente_form.html')
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def eliminar_cliente(request, pk):
     cliente = get_object_or_404(Clientes, pk=pk)
     
@@ -270,18 +306,30 @@ def lista_materiales(request):
 @login_required
 def crear_material(request):
     if request.method == 'POST':
+        try:
+            largo = _decimal(request.POST.get('largo')) if request.POST.get('largo') else None
+            ancho = _decimal(request.POST.get('ancho')) if request.POST.get('ancho') else None
+            stock_actual = _entero(request.POST.get('stock'))
+            stock_minimo = _entero(request.POST.get('stock_minimo'))
+            if stock_actual < 0 or stock_minimo < 0 or (largo is not None and largo < 0) or (ancho is not None and ancho < 0):
+                raise ValueError
+        except (ValueError, ArithmeticError):
+            messages.error(request, 'Revisa las medidas y el stock: deben ser números positivos (el stock, entero).')
+            return render(request, 'gestion/material_form.html')
+
         Materiales.objects.create(
             descripcion=request.POST.get('descripcion'),
-            largo=request.POST.get('largo'),
-            ancho=request.POST.get('ancho'),
-            stock_actual=request.POST.get('stock'),
-            stock_minimo=request.POST.get('stock_minimo')
+            largo=largo,
+            ancho=ancho,
+            stock_actual=stock_actual,
+            stock_minimo=stock_minimo,
         )
         return redirect('lista_materiales')
     return render(request, 'gestion/material_form.html')
 
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def eliminar_material(request, id):
     material = get_object_or_404(Materiales, pk=id)
 
@@ -344,8 +392,16 @@ def editar_stock_producto(request, pk):
     producto = get_object_or_404(Productos, pk=pk)
     
     if request.method == 'POST':
-        producto.stock_actual = int(request.POST.get('stock_actual', 0))
-        producto.stock_minimo = int(request.POST.get('stock_minimo', 0))
+        try:
+            stock_actual = _entero(request.POST.get('stock_actual'))
+            stock_minimo = _entero(request.POST.get('stock_minimo'))
+            if stock_actual < 0 or stock_minimo < 0:
+                raise ValueError
+        except ValueError:
+            messages.error(request, 'El stock debe ser un número entero positivo.')
+            return render(request, 'gestion/editar_stock.html', {'producto': producto})
+        producto.stock_actual = stock_actual
+        producto.stock_minimo = stock_minimo
         producto.save()
         messages.success(request, f'Stock de "{producto.nombre}" actualizado correctamente.')
         return redirect('inventario_productos')
@@ -380,8 +436,12 @@ def lista_productos(request):
 @login_required
 def crear_producto(request):
     if request.method == 'POST':
-        precio_fijo = request.POST.get('precio_fijo') or None
-        
+        try:
+            utilidad, precio_fijo = _datos_producto(request.POST)
+        except ValueError as e:
+            messages.error(request, str(e))
+            return render(request, 'gestion/producto_form.html', {'accion': 'Crear'})
+
         # 🔴 REVISA AMBOS BOTONES
         foto_archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
         foto_path = None
@@ -397,7 +457,7 @@ def crear_producto(request):
         Productos.objects.create(
             nombre=request.POST.get('nombre'),
             detalle=request.POST.get('detalle'),
-            porcentaje_utilidad=request.POST.get('porcentaje_utilidad') or 40,
+            porcentaje_utilidad=utilidad,
             precio_fijo=precio_fijo,
             foto=foto_path,
         )
@@ -406,13 +466,19 @@ def crear_producto(request):
 
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def editar_producto(request, pk):
     producto = get_object_or_404(Productos, pk=pk)
     if request.method == 'POST':
+        try:
+            utilidad, precio_fijo = _datos_producto(request.POST)
+        except ValueError as e:
+            messages.error(request, str(e))
+            return render(request, 'gestion/producto_form.html', {'accion': 'Editar', 'producto': producto})
         producto.nombre = request.POST.get('nombre')
         producto.detalle = request.POST.get('detalle')
-        producto.porcentaje_utilidad = request.POST.get('porcentaje_utilidad') or 40
-        producto.precio_fijo = request.POST.get('precio_fijo') or None
+        producto.porcentaje_utilidad = utilidad
+        producto.precio_fijo = precio_fijo
         
         # 🔴 REVISA AMBOS BOTONES
         foto_archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
@@ -437,9 +503,18 @@ def editar_producto(request, pk):
 
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def eliminar_producto(request, pk):
     producto = get_object_or_404(Productos, pk=pk)
+    # DetalleVenta.id_producto es CASCADE: borrar el producto borraría renglones de ventas
+    ventas_count = DetalleVenta.objects.filter(id_producto=producto).count()
+    cot_count = Cotizaciones.objects.filter(id_producto=producto).count()
     if request.method == 'POST':
+        if ventas_count or cot_count:
+            messages.error(request,
+                f'No se puede eliminar "{producto.nombre}": aparece en {ventas_count} '
+                f'renglón(es) de venta y {cot_count} cotización(es).')
+            return redirect('lista_productos')
         if producto.foto:
             try:
                 default_storage.delete(producto.foto)
@@ -466,71 +541,112 @@ def nuevo_pedido(request):
         if request.headers.get('Content-Type') == 'application/json':
             try:
                 data = json.loads(request.body)
-                
+
+                # ── Validaciones antes de guardar nada ──
+                carrito = data.get('carrito') or []
+                if not carrito:
+                    raise ValueError('El pedido no tiene artículos.')
+
+                estatus = data.get('estatus') or 'pendiente'
+                if estatus not in dict(Ventas.ESTATUS_CHOICES):
+                    raise ValueError('Estatus no válido.')
+
+                descuento = _decimal(data.get('descuento_porcentaje'))
+                if not (Decimal('0') <= descuento <= Decimal('100')):
+                    raise ValueError('El descuento debe estar entre 0 y 100 %.')
+
+                monto_abonado = _decimal(data.get('monto_abonado'))
+                if monto_abonado < 0:
+                    raise ValueError('El abono no puede ser negativo.')
+
                 # 1. Buscar cliente (Si viene vacío, se queda como None para "Público General")
                 cliente_id = data.get('cliente_id')
                 cliente = Clientes.objects.filter(pk=cliente_id).first() if cliente_id else None
-                
-                monto_abonado = Decimal(str(data.get('monto_abonado') or 0))
-                
-                # Crear la Venta Maestra
-                venta = Ventas.objects.create(
-                    id_cliente=cliente,
-                    monto_abonado=monto_abonado,
-                    estatus=data.get('estatus', 'pendiente'),
-                    fecha_entrega=data.get('fecha_entrega') or None,
-                    fecha_venta=datetime.date.today(),
-                    descuento_porcentaje=Decimal(str(data.get('descuento_porcentaje') or 0)),
-                    incluye_iva=bool(data.get('incluye_iva', False)),
-                    atendio=request.user,
-                    forma_pago=_forma_pago_valida(data.get('forma_pago')),
-                )
 
                 alertas_stock = []
 
-                for item in data.get('carrito', []):
-                    producto = get_object_or_404(Productos, pk=item['producto_id'])
-                    
-                    cantidad = int(item.get('cantidad', 1))
-                    sub_str = str(item.get('subtotal') or 0).replace(',', '.')
-
-                    # Validar stock del producto con precio fijo
-                    if producto.precio_fijo is not None and producto.stock_actual < cantidad:
-                        return JsonResponse({
-                            'ok': False,
-                            'error': f'Stock insuficiente para "{producto.nombre}". Disponible: {producto.stock_actual}, solicitado: {cantidad}.'
-                        })
-
-                    DetalleVenta.objects.create(
-                        id_venta=venta,
-                        id_producto=producto,
-                        cantidad=cantidad,
-                        largo_pza=item.get('largo') or 0,
-                        ancho_pza=item.get('ancho') or 0,
-                        espesor_mm=item.get('espesor') or 0,
-                        minutos_lazer=item.get('minutos_laser') or 0,
-                        subtotal=Decimal(sub_str)
+                # Todo o nada: si un renglón falla (p. ej. sin stock) no queda
+                # la venta a medias ni stock descontado.
+                with transaction.atomic():
+                    venta = Ventas.objects.create(
+                        id_cliente=cliente,
+                        monto_abonado=monto_abonado,
+                        estatus=estatus,
+                        fecha_entrega=data.get('fecha_entrega') or None,
+                        descuento_porcentaje=descuento,
+                        incluye_iva=bool(data.get('incluye_iva', False)),
+                        atendio=request.user,
+                        forma_pago=_forma_pago_valida(data.get('forma_pago')),
                     )
 
-                    # 3. Descontar stock del producto si tiene precio fijo
-                    if producto.precio_fijo is not None:
-                        producto.stock_actual = max(0, producto.stock_actual - cantidad)
-                        producto.save(update_fields=['stock_actual'])
+                    subtotal_bruto = Decimal('0')
+                    for item in carrito:
+                        producto = (Productos.objects.select_for_update()
+                                    .filter(pk=item.get('producto_id')).first())
+                        if not producto:
+                            raise ValueError('Uno de los productos del pedido ya no existe.')
 
-                        if producto.stock_actual <= producto.stock_minimo:
-                            alertas_stock.append({
-                                'nombre': producto.nombre,
-                                'actual': producto.stock_actual,
-                                'minimo': producto.stock_minimo,
-                            })
+                        cantidad = _entero(item.get('cantidad'), 1)
+                        if cantidad < 1:
+                            raise ValueError('La cantidad debe ser al menos 1.')
+
+                        # El precio puede venir del cálculo, del precio fijo o del
+                        # precio manual del cajero; solo se exige que no sea negativo.
+                        subtotal = _decimal(item.get('subtotal')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                        if subtotal < 0:
+                            raise ValueError(f'El precio de "{producto.nombre}" no puede ser negativo.')
+                        subtotal_bruto += subtotal
+
+                        # Validar stock del producto con precio fijo
+                        if producto.precio_fijo is not None and producto.stock_actual < cantidad:
+                            raise ValueError(
+                                f'Stock insuficiente para "{producto.nombre}". '
+                                f'Disponible: {producto.stock_actual}, solicitado: {cantidad}.')
+
+                        DetalleVenta.objects.create(
+                            id_venta=venta,
+                            id_producto=producto,
+                            cantidad=cantidad,
+                            largo_pza=_decimal(item.get('largo')),
+                            ancho_pza=_decimal(item.get('ancho')),
+                            espesor_mm=_decimal(item.get('espesor')),
+                            minutos_lazer=int(_decimal(item.get('minutos_laser'))),
+                            subtotal=subtotal,
+                        )
+
+                        # 3. Descontar stock del producto si tiene precio fijo
+                        if producto.precio_fijo is not None:
+                            producto.stock_actual -= cantidad
+                            producto.save(update_fields=['stock_actual'])
+
+                            if producto.stock_actual <= producto.stock_minimo:
+                                alertas_stock.append({
+                                    'nombre': producto.nombre,
+                                    'actual': producto.stock_actual,
+                                    'minimo': producto.stock_minimo,
+                                })
+
+                    # El abono no puede pasar del total (se tolera la diferencia
+                    # de centavos por redondeo del navegador)
+                    total = _total_venta(venta)
+                    if monto_abonado > total:
+                        if monto_abonado - total > Decimal('1.00'):
+                            raise ValueError(
+                                f'El abono (${monto_abonado}) es mayor al total del pedido '
+                                f'(${total.quantize(Decimal("0.01"))}).')
+                        venta.monto_abonado = total.quantize(Decimal('0.01'))
+                        venta.save(update_fields=['monto_abonado'])
 
                 return JsonResponse({
                     'ok': True,
                     'venta_id': venta.id_venta,
                     'alertas_stock': alertas_stock,
                 })
-            except Exception as e:
-                return JsonResponse({'ok': False, 'error': str(e)})
+            except (ValueError, ArithmeticError) as e:
+                return JsonResponse({'ok': False, 'error': str(e) or 'Datos no válidos en el pedido.'})
+            except Exception:
+                logger.exception('Error al guardar el pedido')
+                return JsonResponse({'ok': False, 'error': 'No se pudo guardar el pedido. Intenta de nuevo.'})
 
     return render(request, 'gestion/venta_directa.html', {
         'clientes': clientes,
@@ -538,31 +654,6 @@ def nuevo_pedido(request):
         'materiales_tabulador': materiales_tabulador,
         'tarifa_laser': _get_tarifa_laser(),
     })
-
-
-# ─────────────────────────────────────────
-#  COTIZACIONES
-# ─────────────────────────────────────────
-
-@login_required
-def calcular_precio_ajax(request):
-    if request.method == 'POST':
-        try:
-            largo = request.POST.get('largo_pza') or 0
-            ancho = request.POST.get('ancho_pza') or 0
-            producto = Productos.objects.get(pk=request.POST.get('producto'))
-            minutos = request.POST.get('minutos_lazer') or 0
-            calculo = _calcular_monto(largo, ancho, producto, minutos)
-            return JsonResponse({'ok': True,
-                'area': str(calculo['area']),
-                'costo_material': str(calculo['costo_material']),
-                'utilidad': str(calculo['utilidad']),
-                'costo_laser': str(calculo['costo_laser']),
-                'monto_total': str(calculo['monto_total']),
-            })
-        except Exception as e:
-            return JsonResponse({'ok': False, 'error': str(e)})
-    return JsonResponse({'ok': False})
 
 
 # ─────────────────────────────────────────
@@ -648,8 +739,8 @@ def _desglose_venta(venta):
 
 @login_required
 def lista_ventas(request):
-    limite = datetime.date.today() - datetime.timedelta(days=15)
-    Ventas.objects.filter(estatus='cotizacion', fecha_venta__lt=limite).delete()
+    # La limpieza de cotizaciones vencidas ya no se hace al abrir esta página:
+    # se corre con `python manage.py limpiar_cotizaciones`
     ventas = Ventas.objects.select_related(
         'id_cotizacion__id_cliente',
         'id_cotizacion__id_producto',
@@ -751,11 +842,13 @@ def actualizar_abono_venta(request, pk):
     if request.method == 'POST':
         nuevo_abono_str = request.POST.get('monto_abonado')
         try:
-            nuevo_abono = Decimal(nuevo_abono_str)
+            nuevo_abono = _decimal(nuevo_abono_str)
             total_pedido = _total_venta(venta) # Utilizamos tu helper que suma los detalles
-            
+
+            if nuevo_abono < 0:
+                messages.error(request, 'El abono no puede ser negativo.')
             # Validación: El abono no puede superar el total
-            if nuevo_abono > total_pedido:
+            elif nuevo_abono > total_pedido:
                 messages.error(request, f'No se puede registrar un abono (${nuevo_abono}) mayor al total del pedido (${total_pedido}).')
             else:
                 venta.monto_abonado = nuevo_abono
@@ -764,9 +857,9 @@ def actualizar_abono_venta(request, pk):
                 venta.save()
                 messages.success(request, 'Monto abonado actualizado correctamente.')
                 
-        except Exception as e:
-            messages.error(request, f'Error: {e}')
-            
+        except (ValueError, ArithmeticError):
+            messages.error(request, 'El abono debe ser un número.')
+
     return redirect('detalle_venta', pk=pk)
 
 # ─────────────────────────────────────────
@@ -798,8 +891,9 @@ def crear_cliente_ajax(request):
                 'nombre': nuevo_cliente.nombre,
                 'telefono': nuevo_cliente.telefono
             })
-        except Exception as e:
-            return JsonResponse({'ok': False, 'error': str(e)})
+        except Exception:
+            logger.exception('Error al crear cliente desde el POS')
+            return JsonResponse({'ok': False, 'error': 'No se pudo crear el cliente.'})
             
     return JsonResponse({'ok': False, 'error': 'Método no permitido'})
 
@@ -812,8 +906,9 @@ def _get_total_venta_val(venta):
     return float(_total_venta(venta))
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def dashboard(request):
-    hoy = datetime.date.today()
+    hoy = timezone.localdate()
     ESTATUS_INGRESO = ('pagada', 'entregada')   # ambos cuentan como cobrado
 
     # Traer TODAS las ventas con sus detalles (para el cálculo híbrido)
@@ -931,6 +1026,7 @@ def nueva_cotizacion(request):
 # ─────────────────────────────────────────
 
 @login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
 def configuracion_precios(request):
     config = ConfiguracionPrecios.get_config()
     productos = Productos.objects.all()
@@ -938,28 +1034,34 @@ def configuracion_precios(request):
 
     if request.method == 'POST':
         accion = request.POST.get('accion')
-        if accion == 'tarifa_laser':
-            config.tarifa_laser_minuto = request.POST.get('tarifa_laser_minuto')
-            config.save()
-        elif accion == 'utilidad_producto':
-            Productos.objects.filter(pk=request.POST.get('producto_id')).update(
-                porcentaje_utilidad=request.POST.get('porcentaje_utilidad'))
-        elif accion == 'factor_costo':
-            TabuladorCostos.objects.filter(pk=request.POST.get('tabulador_id')).update(
-                factor_costo=request.POST.get('factor_costo'))
-        elif accion == 'nuevo_tabulador':
-            TabuladorCostos.objects.create(
-                espesor_mm=request.POST.get('espesor_mm'),
-                factor_costo=request.POST.get('factor_costo_nuevo'))
-        elif accion == 'eliminar_tabulador':
-            try:
-                tabulador_id = request.POST.get('tabulador_id')
-                # Busramos y eliminamos el registro de la base de datos
-                TabuladorCostos.objects.filter(pk=tabulador_id).delete()
+        post = request.POST
+
+        def numero(campo, entero=False):
+            valor = _entero(post.get(campo), None) if entero else _decimal(post.get(campo), default='-1')
+            if valor is None or valor < 0:
+                raise ValueError
+            return valor
+
+        try:
+            if accion == 'tarifa_laser':
+                config.tarifa_laser_minuto = numero('tarifa_laser_minuto')
+                config.save()
+            elif accion == 'utilidad_producto':
+                Productos.objects.filter(pk=post.get('producto_id')).update(
+                    porcentaje_utilidad=numero('porcentaje_utilidad', entero=True))
+            elif accion == 'factor_costo':
+                TabuladorCostos.objects.filter(pk=post.get('tabulador_id')).update(
+                    factor_costo=numero('factor_costo'))
+            elif accion == 'nuevo_tabulador':
+                TabuladorCostos.objects.create(
+                    espesor_mm=numero('espesor_mm', entero=True),
+                    factor_costo=numero('factor_costo_nuevo'))
+            elif accion == 'eliminar_tabulador':
+                TabuladorCostos.objects.filter(pk=post.get('tabulador_id')).delete()
                 messages.success(request, 'Espesor eliminado correctamente.')
-            except Exception as e:
-                messages.error(request, f'Ocurrió un error al eliminar: {str(e)}')    
-            
+        except (ValueError, ArithmeticError):
+            messages.error(request, 'Revisa los valores: deben ser números positivos.')
+
         return redirect('configuracion_precios')
 
     return render(request, 'gestion/configuracion_precios.html', {

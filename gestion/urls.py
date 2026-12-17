@@ -1,6 +1,6 @@
-from django.urls import path
+from django.urls import path, re_path
 from django.conf import settings
-from django.conf.urls.static import static
+from django.views.static import serve
 from . import views
 
 urlpatterns = [
@@ -41,7 +41,6 @@ urlpatterns = [
     path('configuracion/', views.configuracion_precios, name='configuracion_precios'),
 
     # ── AJAX ────────────────────────────────────────────────
-    path('ajax/calcular/', views.calcular_precio_ajax, name='calcular_precio_ajax'),
     path('ajax/crear-cliente/', views.crear_cliente_ajax, name='crear_cliente_ajax'),
 
 
@@ -53,6 +52,9 @@ urlpatterns = [
 
 
 
-# Servir archivos de media en desarrollo
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# ── Media (fotos de productos) ──────────────────────────────
+# Se sirven también en producción (antes solo con DEBUG y en Railway no se veían).
+# Es un sistema interno con pocas fotos; requiere un volume en MEDIA_ROOT.
+urlpatterns += [
+    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+]

@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 import os
 from pathlib import Path
 import dj_database_url
-from dotenv import load_dotenv
 
 try:
     from dotenv import load_dotenv
@@ -85,6 +84,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'gestion.context_processors.rol',
             ],
         },
     },
@@ -159,11 +159,14 @@ LOGIN_REDIRECT_URL = '/ventas/'
 LOGOUT_REDIRECT_URL = '/login/'
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# En Railway hay que montar un volume en esta ruta (o cambiarla con la variable
+# MEDIA_ROOT) para que las fotos no se borren en cada deploy.
+MEDIA_ROOT = os.environ.get('MEDIA_ROOT', os.path.join(BASE_DIR, 'media'))
 
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Railway no ejecuta collectstatic al arrancar: WhiteNoise sirve los archivos
 # directamente desde las carpetas static de la app, también con DEBUG=False.
 WHITENOISE_USE_FINDERS = True
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+# (STATICFILES_STORAGE se quitó: Django 6 ya no lo lee. No se activa el storage
+# con manifest porque exige collectstatic y Railway no corre el Procfile.)
 

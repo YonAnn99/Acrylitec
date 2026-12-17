@@ -18,7 +18,7 @@
 
 <!-- Resumen -->
 <section class="stat-strip" aria-label="Resumen">
-    {% if request.user.is_superuser or request.user.groups.all.0.name == 'Administrador' %}
+    {% if es_admin %}
     <div>
         <span class="kpi-label">Ingresos totales</span>
         <span class="kpi-value">${{ resumen.total_ingresos|floatformat:2 }}</span>

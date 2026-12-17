@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+Contexto del proyecto **Acrylitec** para Claude Code.
+
+## Qué es
+
+Sistema web interno de un taller de acrílico y corte láser: clientes, productos (con stock los de precio fijo), materiales, ventas/pedidos con varios renglones, descuento e IVA, abonos y forma de pago, estatus de producción, pantalla para el taller y dashboard financiero. Interfaz, código y comentarios en **español**.
+
+## Antes de tocar código
+
+- **Producción = `origin/main`** (GitHub `YonAnn99/Acrylitec`). Railway despliega automáticamente cada push a `main`. Otra persona también sube cambios: haz `git fetch` y compara antes de analizar o editar (`git rev-list --left-right --count main...origin/main`).
+- El rediseño visual (tema, modo oscuro, dock móvil) está descrito en `.agents/CONTEXT.md`; CSS en `gestion/static/gestion/css/main.css`.
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Backend | Django 6.0.3, proyecto `core`, app única `gestion` |
+| Python | venv local 3.14 (usa siempre `venv\Scripts\python`); Railway usa Railpack con Python 3.13 |
+| BD | SQLite local (`db.sqlite3`, no versionada) si no hay `DATABASE_URL`; PostgreSQL en Railway |
+| Estáticos | WhiteNoise con `WHITENOISE_USE_FINDERS=True` (no depende de `collectstatic`) |
+| Frontend | Plantillas Django + CDN (Bootstrap 5.3, Bootstrap Icons, jQuery, Select2, Chart.js) + `main.css`, `motion.js`, `morph-tabs.js`. Sin build. |
+
+## Correr en local (Windows)
+
+```powershell
+# requiere un archivo .env (no versionado) con:  SECRET_KEY=<cualquier clave de desarrollo>
+.\venv\Scripts\python manage.py migrate
+.\venv\Scripts\python manage.py runserver     # http://127.0.0.1:8000/login/
+.\venv\Scripts\python manage.py test gestion  # pruebas de ventas, permisos y login
+```
+
+## Configuración (`core/settings.py`)
+
+- `SECRET_KEY` obligatoria (variable de entorno; en local, `.env` vía python-dotenv).
+- `DEBUG` se apaga si existe `RAILWAY_ENVIRONMENT_NAME`; se puede forzar con `DJANGO_DEBUG`.
+- `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` incluyen `acrylitec.up.railway.app`.
+- `TIME_ZONE='America/Mexico_City'`; usa `timezone.localdate()`, no `datetime.date.today()`.
+- `MEDIA_ROOT` se puede cambiar con la variable `MEDIA_ROOT`. `/media/` se sirve siempre con `django.views.static.serve` (`gestion/urls.py`). En Railway hace falta un **volume** para que las fotos no se borren en cada deploy.
+- Context processor `gestion.context_processors.rol` → `es_admin` en todas las plantillas. Úsalo en lugar de revisar grupos en la plantilla.
+
+## Modelos (`gestion/models.py`)
+
+PK explícita `id_<nombre>`; las FK también se llaman `id_...` (son objetos, no enteros).
+
+- **Clientes**, **Materiales** (descripcion, largo, ancho, stock; ya no se eligen en el POS y su stock no se descuenta automáticamente).
+- **Productos**: nombre, detalle, `precio_fijo` opcional, porcentaje_utilidad, `foto` (ruta en CharField), `stock_actual`/`stock_minimo` (se descuentan al vender si tiene precio fijo).
+- **TabuladorCostos** (espesor_mm → factor_costo), **ConfiguracionPrecios** (singleton, `tarifa_laser_minuto`).
+- **Ventas**: estatus `cotizacion|pendiente|en_produccion|pagada|entregada`, `monto_abonado`, `descuento_porcentaje`, `incluye_iva` (16 %), `forma_pago`, `atendio`, `creado_en`. Total con `_total_venta()` en `views.py`.
+- **DetalleVenta**: renglones (producto, cantidad, medidas, espesor, minutos láser, subtotal). `id_producto` es **CASCADE**: por eso no se permite borrar un producto que ya tiene ventas.
+- **Cotizaciones**: modelo antiguo de 1 pieza, solo para ventas viejas.
+
+## Reglas de negocio
+
+- El POS (`venta_directa.html` → `nuevo_pedido`) manda el subtotal de cada renglón. Puede venir del cálculo por medidas, del precio fijo o del **precio manual** del cajero (función intencional); el servidor solo exige que no sea negativo.
+- `nuevo_pedido` valida estatus, descuento 0–100 %, cantidad ≥ 1, abono entre 0 y el total, y stock; todo se guarda en `transaction.atomic()` (todo o nada).
+- Las cotizaciones vencidas **no** se borran al abrir `/ventas/`: `python manage.py limpiar_cotizaciones [--dias 15] [--simular]`.
+
+## Roles
+
+- **Administrador**: `is_superuser` o grupo `Administrador` (`es_admin()`). Ve dashboard, configuración de precios, ingresos totales; edita/borra productos; borra clientes y materiales.
+- **Cajero/operador**: cualquier otro usuario. Vende, crea clientes y **crea productos**; no ve ingresos totales.
+- **Regla:** toda vista nueva lleva `@login_required`; si muestra dinero/reportes o cambia precios, además `@user_passes_test(es_admin, login_url='/sin-permiso/')`.
+
+## Convenciones
+
+- Español en código, mensajes e interfaz; separadores `# ── Sección ──`.
+- Vistas basadas en funciones; plantillas extienden `gestion/base.html` (que ya muestra `messages`).
+- Dinero con `Decimal`; convierte entradas con `_decimal()` / `_entero()` de `views.py`.
+- AJAX responde `JsonResponse({'ok': bool, ...})`; errores inesperados van al log (`logger.exception`), al usuario un mensaje genérico.
+- Los archivos usan finales de línea CRLF.
