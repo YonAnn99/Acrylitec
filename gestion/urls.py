@@ -20,6 +20,7 @@ urlpatterns = [
     path('clientes/', views.lista_clientes, name='lista_clientes'),
     path('clientes/nuevo/', views.crear_cliente, name='crear_cliente'),
     path('clientes/<int:pk>/eliminar/', views.eliminar_cliente, name='eliminar_cliente'),
+    path('clientes/<int:pk>/editar/', views.editar_cliente, name='editar_cliente'),
 
     # ── Productos ───────────────────────────────────────────
     path('productos/', views.lista_productos, name='lista_productos'),
@@ -33,11 +34,19 @@ urlpatterns = [
     path('ventas/<int:pk>/', views.detalle_venta, name='detalle_venta'),
     path('ventas/<int:pk>/estatus/', views.actualizar_estatus_venta, name='actualizar_estatus_venta'),
     path('ventas/<int:pk>/abono/', views.actualizar_abono_venta, name='actualizar_abono_venta'),
+    path('ventas/<int:pk>/editar/', views.editar_venta, name='editar_venta'),
     path('pedidos/nuevo/', views.nuevo_pedido, name='nuevo_pedido'),
     path('pantalla-taller/', views.pantalla_pendientes, name='pantalla_pendientes'),
 
     # ── Configuración de Precios ────────────────────────────
     path('configuracion/', views.configuracion_precios, name='configuracion_precios'),
+
+    # ── Usuarios (solo administrador) ───────────────────────
+    path('usuarios/', views.lista_usuarios, name='lista_usuarios'),
+    path('usuarios/nuevo/', views.crear_usuario, name='crear_usuario'),
+    path('usuarios/<int:pk>/editar/', views.editar_usuario, name='editar_usuario'),
+    path('usuarios/<int:pk>/contrasena/', views.restablecer_contrasena, name='restablecer_contrasena'),
+    path('usuarios/<int:pk>/eliminar/', views.eliminar_usuario, name='eliminar_usuario'),
 
     # ── AJAX ────────────────────────────────────────────────
     path('ajax/crear-cliente/', views.crear_cliente_ajax, name='crear_cliente_ajax'),

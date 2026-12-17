@@ -27,7 +27,7 @@ Sistema web interno de un taller de acrílico y corte láser: clientes, producto
 # requiere un archivo .env (no versionado) con:  SECRET_KEY=<cualquier clave de desarrollo>
 .\venv\Scripts\python manage.py migrate
 .\venv\Scripts\python manage.py runserver     # http://127.0.0.1:8000/login/
-.\venv\Scripts\python manage.py test gestion  # pruebas de ventas, permisos y login
+.\venv\Scripts\python manage.py test gestion  # pruebas de ventas, permisos, usuarios y login
 ```
 
 ## Configuración (`core/settings.py`)
@@ -37,7 +37,7 @@ Sistema web interno de un taller de acrílico y corte láser: clientes, producto
 - `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` incluyen `acrylitec.up.railway.app`.
 - `TIME_ZONE='America/Mexico_City'`; usa `timezone.localdate()`, no `datetime.date.today()`.
 - Fotos: `MEDIA_ROOT` sale de la variable `MEDIA_ROOT` (en Railway `/data/media`, dentro del volume montado en `/data`). `/media/` lo sirve `servir_media` en `views.py`: busca primero en `MEDIA_ROOT` y luego en `media/` del repositorio, donde quedaron las fotos subidas antes del volume.
-- Context processor `gestion.context_processors.rol` → `es_admin` en todas las plantillas. Úsalo en lugar de revisar grupos en la plantilla.
+- Context processor `gestion.context_processors.rol` → `es_admin` y `puede` en todas las plantillas. Úsalos en lugar de revisar grupos en la plantilla.
 
 ## Modelos (`gestion/models.py`)
 
@@ -49,18 +49,21 @@ PK explícita `id_<nombre>`; las FK también se llaman `id_...` (son objetos, no
 - **Ventas**: estatus `cotizacion|pendiente|en_produccion|pagada|entregada`, `monto_abonado`, `descuento_porcentaje`, `incluye_iva` (16 %), `forma_pago`, `atendio`, `creado_en`. Total con `_total_venta()` en `views.py`.
 - **DetalleVenta**: renglones (producto, cantidad, medidas, espesor, minutos láser, subtotal). `id_producto` es **CASCADE**: por eso no se permite borrar un producto que ya tiene ventas.
 - **Cotizaciones**: modelo antiguo de 1 pieza, solo para ventas viejas.
+- **PermisoSistema**: sin tabla (`managed=False`); solo declara los permisos extra que el admin le da a un cajero (`ver_dashboard`, `configurar_precios`, `editar_productos`, `eliminar_productos`, `eliminar_clientes`, `eliminar_materiales`).
 
 ## Reglas de negocio
 
 - El POS (`venta_directa.html` → `nuevo_pedido`) manda el subtotal de cada renglón. Puede venir del cálculo por medidas, del precio fijo o del **precio manual** del cajero (función intencional); el servidor solo exige que no sea negativo.
-- `nuevo_pedido` valida estatus, descuento 0–100 %, cantidad ≥ 1, abono entre 0 y el total, y stock; todo se guarda en `transaction.atomic()` (todo o nada).
+- `nuevo_pedido` y `editar_venta` usan `_guardar_pedido()`: valida estatus, descuento 0–100 %, cantidad ≥ 1, abono entre 0 y el total, y stock; todo en `transaction.atomic()` (todo o nada).
+- **Editar venta** (`/ventas/<pk>/editar/`, botón en el detalle): abre el mismo POS con el pedido cargado. Solo si no está `entregada` (`_venta_editable()`). Al guardar devuelve al inventario los renglones anteriores, los reemplaza por los nuevos y descuenta otra vez; `atendio` y `creado_en` no cambian.
 - Las cotizaciones vencidas **no** se borran al abrir `/ventas/`: `python manage.py limpiar_cotizaciones [--dias 15] [--simular]`.
 
 ## Roles
 
-- **Administrador**: `is_superuser` o grupo `Administrador` (`es_admin()`). Ve dashboard, configuración de precios, ingresos totales; edita/borra productos; borra clientes y materiales.
-- **Cajero/operador**: cualquier otro usuario. Vende, crea clientes y **crea productos**; no ve ingresos totales.
-- **Regla:** toda vista nueva lleva `@login_required`; si muestra dinero/reportes o cambia precios, además `@user_passes_test(es_admin, login_url='/sin-permiso/')`.
+- **Administrador**: `is_superuser` o grupo `Administrador` (`es_admin()`). Tiene todos los permisos y es el único que entra al módulo **Usuarios** (`/usuarios/`): crea, edita, desactiva o elimina usuarios, les da rol y permisos extra, y genera o restablece contraseñas (se muestran una sola vez; nunca van en el código).
+- **Cajero/operador**: cualquier otro usuario. Vende, crea y **edita clientes**, crea productos (con stock inicial), ve inventario y materiales. Lo demás solo con permisos extra de `PermisoSistema`.
+- `puede(user, 'codename')` en `views.py` = admin o tiene el permiso; en plantillas, `{% if puede.codename %}` (context processor `rol`).
+- **Regla:** toda vista nueva lleva `@login_required`; si muestra dinero/reportes o cambia precios, además `@requiere_permiso('<codename>')` (o `@user_passes_test(es_admin, login_url='/sin-permiso/')` si es solo del admin).
 
 ## Convenciones
 

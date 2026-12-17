@@ -1,0 +1,155 @@
+{% extends 'gestion/base.html' %}
+
+{% block title %}{% if accion == 'Editar' %}Editar usuario{% else %}Nuevo usuario{% endif %} — Acrylitec{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <a class="page-eyebrow" href="{% url 'lista_usuarios' %}"><i class="bi bi-chevron-left"></i> Usuarios</a>
+        <h1 class="page-title">{% if accion == 'Editar' %}Editar @{{ usuario.username }}{% else %}Nuevo usuario{% endif %}</h1>
+    </div>
+</header>
+
+<div class="pos-layout">
+    <form method="POST" class="pos-main" style="flex-basis: 520px;" id="formUsuario">
+        {% csrf_token %}
+        <section class="card">
+            <div class="card-header"><span>Datos de acceso</span></div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 16px;">
+                <div>
+                    <label class="form-label" for="usrUsername">Nombre de usuario</label>
+                    <div class="input-group">
+                        <span class="input-group-text">@</span>
+                        <input type="text" id="usrUsername" name="username" class="form-control" value="{{ datos.username }}"
+                            placeholder="Ej. maria" required maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false" {% if accion != 'Editar' %}autofocus{% endif %}>
+                    </div>
+                    <span class="form-text">Con este nombre entra al sistema. Sin espacios.</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+                    <div>
+                        <label class="form-label" for="usrNombre">Nombre</label>
+                        <input type="text" id="usrNombre" name="first_name" class="form-control" value="{{ datos.first_name }}" maxlength="150" placeholder="María" required>
+                        <span class="form-text">Aparece en los tickets como "Atendió".</span>
+                    </div>
+                    <div>
+                        <label class="form-label" for="usrApellido">Apellido</label>
+                        <input type="text" id="usrApellido" name="last_name" class="form-control" value="{{ datos.last_name }}" maxlength="150" placeholder="López">
+                    </div>
+                </div>
+                {% if accion != 'Editar' %}
+                <div>
+                    <label class="form-label" for="usrPassword">Contraseña</label>
+                    <div class="input-group">
+                        <input type="password" id="usrPassword" name="password" class="form-control text-num" autocomplete="new-password"
+                            placeholder="Vacía = se genera una automática">
+                        <button class="btn" type="button" data-ver-password="usrPassword" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button>
+                        <button class="btn" type="button" data-generar-password="usrPassword"><i class="bi bi-magic"></i> Generar</button>
+                    </div>
+                    <span class="form-text">Mínimo 8 caracteres, que no sea solo números ni muy común. Se mostrará una vez al guardar.</span>
+                </div>
+                {% endif %}
+                <div class="form-check form-switch" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="usrActivo" name="activo" {% if datos.activo %}checked{% endif %}>
+                    <label class="form-check-label" for="usrActivo">Cuenta activa <span class="text-muted">(si se desactiva, no puede entrar)</span></label>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><span>Rol y permisos</span></div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 16px;">
+                {% if usuario.is_superuser %}
+                <p style="margin: 0;"><span class="badge tag-info">Superusuario</span> Siempre tiene todos los permisos.</p>
+                <input type="hidden" name="rol" value="admin">
+                {% else %}
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;" role="radiogroup" aria-label="Rol">
+                    <label style="padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--clr-border); display: flex; gap: 10px; align-items: flex-start; cursor: pointer; margin: 0;">
+                        <input class="form-check-input" type="radio" name="rol" value="cajero" {% if datos.rol != 'admin' %}checked{% endif %} style="margin-top: 3px;">
+                        <span style="display: flex; flex-direction: column; gap: 2px;">
+                            <span style="font-weight: 600;">Cajero</span>
+                            <span class="text-muted" style="font-size: 0.8125rem;">Vende, registra clientes y productos, ve inventario y materiales.</span>
+                        </span>
+                    </label>
+                    <label style="padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--clr-border); display: flex; gap: 10px; align-items: flex-start; cursor: pointer; margin: 0;">
+                        <input class="form-check-input" type="radio" name="rol" value="admin" {% if datos.rol == 'admin' %}checked{% endif %} style="margin-top: 3px;">
+                        <span style="display: flex; flex-direction: column; gap: 2px;">
+                            <span style="font-weight: 600;">Administrador</span>
+                            <span class="text-muted" style="font-size: 0.8125rem;">Todo lo anterior, todos los permisos y la gestión de usuarios.</span>
+                        </span>
+                    </label>
+                </div>
+                {% endif %}
+
+                <fieldset id="permisosExtra" style="display: flex; flex-direction: column; gap: 10px; margin: 0;{% if datos.rol == 'admin' %} display: none;{% endif %}">
+                    <legend class="form-label" style="margin-bottom: 2px;">Permisos extra para el cajero</legend>
+                    {% for codigo, etiqueta, marcado in permisos_opciones %}
+                    <div class="form-check" style="margin: 0;">
+                        <input class="form-check-input" type="checkbox" name="permisos" value="{{ codigo }}" id="perm_{{ codigo }}" {% if marcado %}checked{% endif %}>
+                        <label class="form-check-label" for="perm_{{ codigo }}">{{ etiqueta }}</label>
+                    </div>
+                    {% endfor %}
+                </fieldset>
+            </div>
+        </section>
+    </form>
+
+    <aside class="pos-aside" style="flex-basis: 320px; display: flex; flex-direction: column; gap: 16px;">
+        <button type="submit" form="formUsuario" class="btn btn-primary btn-lg w-100">
+            <i class="bi bi-check-lg"></i> {% if accion == 'Editar' %}Guardar cambios{% else %}Crear usuario{% endif %}
+        </button>
+
+        {% if accion == 'Editar' %}
+        <section class="card">
+            <div class="card-header"><span>Restablecer contraseña</span></div>
+            <div class="card-body">
+                <form method="POST" action="{% url 'restablecer_contrasena' usuario.pk %}" style="display: flex; flex-direction: column; gap: 12px;">
+                    {% csrf_token %}
+                    <div class="input-group">
+                        <input type="password" id="resetPassword" name="password" class="form-control text-num" autocomplete="new-password"
+                            placeholder="Vacía = automática" aria-label="Nueva contraseña">
+                        <button class="btn" type="button" data-ver-password="resetPassword" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button>
+                        <button class="btn" type="button" data-generar-password="resetPassword" aria-label="Generar contraseña"><i class="bi bi-magic"></i></button>
+                    </div>
+                    <button type="submit" class="btn w-100"><i class="bi bi-key"></i> Poner nueva contraseña</button>
+                    <span class="form-text" style="margin: 0;">La contraseña anterior deja de funcionar.</span>
+                </form>
+            </div>
+        </section>
+        {% if usuario.pk != request.user.pk %}
+        <a href="{% url 'eliminar_usuario' usuario.pk %}" class="btn btn-outline-danger w-100"><i class="bi bi-trash3"></i> Eliminar usuario</a>
+        {% endif %}
+        {% endif %}
+    </aside>
+</div>
+
+<script>
+(function () {
+    // Sin caracteres que se confunden (0/O, 1/l/I); igual que en el servidor
+    const ALFABETO = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    function generar(longitud) {
+        const valores = new Uint32Array(longitud);
+        crypto.getRandomValues(valores);
+        return Array.from(valores, v => ALFABETO[v % ALFABETO.length]).join('');
+    }
+    document.querySelectorAll('[data-generar-password]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = document.getElementById(btn.dataset.generarPassword);
+            input.value = generar(12);
+            input.type = 'text';
+        });
+    });
+    document.querySelectorAll('[data-ver-password]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = document.getElementById(btn.dataset.verPassword);
+            input.type = input.type === 'password' ? 'text' : 'password';
+            btn.querySelector('i').className = input.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+        });
+    });
+    // Los permisos extra solo aplican al cajero
+    const permisos = document.getElementById('permisosExtra');
+    document.querySelectorAll('input[name="rol"][type="radio"]').forEach(r => {
+        r.addEventListener('change', () => { permisos.style.display = r.value === 'admin' && r.checked ? 'none' : 'flex'; });
+    });
+})();
+</script>
+{% endblock %}

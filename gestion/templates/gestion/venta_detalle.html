@@ -18,6 +18,9 @@
         <p class="page-subtitle">{{ venta.cliente_nombre|default:"Sin cliente" }} · registrada el {% if venta.creado_en %}{{ venta.creado_en|date:"j \d\e F \a \l\a\s g:i a" }}{% else %}{{ venta.fecha_venta|date:"j \d\e F" }}{% endif %} · entrega {{ venta.fecha_entrega|date:"j \d\e F"|default:"por definir" }}</p>
     </div>
     <div class="page-actions">
+        {% if editable %}
+        <a href="{% url 'editar_venta' venta.id_venta %}" class="btn"><i class="bi bi-pencil"></i> Editar venta</a>
+        {% endif %}
         <button onclick="imprimirTicket()" class="btn" type="button">
             <i class="bi bi-printer"></i> Imprimir ticket
         </button>
@@ -263,7 +266,17 @@ async function compartirWhatsAppImagen() {
         const ticketEl = document.getElementById('ticket-card');
         const canvas = await html2canvas(ticketEl, { 
             scale: 2,
-            backgroundColor: '#ffffff' // Aseguramos fondo blanco puro
+            backgroundColor: '#ffffff', // Aseguramos fondo blanco puro
+            // En la copia que fotografía html2canvas la animación de entrada (.rv)
+            // vuelve a empezar con opacity 0 y la imagen sale en blanco: la apagamos.
+            onclone: (doc) => {
+                const s = doc.createElement('style');
+                s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+                doc.head.appendChild(s);
+                const t = doc.getElementById('ticket-card');
+                t.style.opacity = '1';
+                t.style.transform = 'none';
+            }
         });
         const imgData = canvas.toDataURL('image/png');
 

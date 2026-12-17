@@ -1,0 +1,75 @@
+{% extends 'gestion/base.html' %}
+
+{% block title %}Usuarios — Acrylitec{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <span class="page-eyebrow">Ajustes / Usuarios</span>
+        <h1 class="page-title">Usuarios</h1>
+        <p class="page-subtitle">Quién entra al sistema, con qué rol y qué permisos extra tiene.</p>
+    </div>
+    <div class="page-actions">
+        <form method="GET" action="" class="search-field" style="width: 280px; max-width: 100%;">
+            <i class="bi bi-search"></i>
+            <input type="search" class="form-control" name="q" value="{{ query }}" placeholder="Usuario o nombre" aria-label="Buscar usuario">
+            {% if query %}
+            <a href="{% url 'lista_usuarios' %}" class="btn btn-icon" aria-label="Limpiar búsqueda" style="min-height: 44px;"><i class="bi bi-x-lg"></i></a>
+            {% endif %}
+        </form>
+        <a href="{% url 'crear_usuario' %}" class="btn btn-primary"><i class="bi bi-person-plus"></i> Nuevo usuario</a>
+    </div>
+</header>
+
+<div class="table-responsive">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Usuario</th>
+                <th>Rol</th>
+                <th class="hide-mobile">Permisos extra</th>
+                <th class="hide-mobile">Último acceso</th>
+                <th style="text-align: right;"></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in usuarios %}
+            <tr{% if not u.is_active %} style="opacity: 0.6;"{% endif %}>
+                <td>
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <span class="avatar">{{ u.username|slice:":2"|upper }}</span>
+                        <span style="display: flex; flex-direction: column;">
+                            <span style="font-weight: 600;">{{ u.get_full_name|default:u.username }}{% if u.pk == request.user.pk %} <span class="text-muted" style="font-weight: 400;">(tú)</span>{% endif %}</span>
+                            <span class="text-muted text-num" style="font-size: 0.8125rem;">@{{ u.username }}</span>
+                        </span>
+                    </div>
+                </td>
+                <td>
+                    {% if u.rol_admin %}<span class="badge tag-info">Administrador</span>{% else %}<span class="badge tag-pendiente">Cajero</span>{% endif %}
+                    {% if not u.is_active %}<span class="badge tag-danger">Inactivo</span>{% endif %}
+                </td>
+                <td class="hide-mobile text-muted" style="white-space: normal; max-width: 320px; font-size: 0.8125rem;">
+                    {% if u.rol_admin %}Todos{% else %}{{ u.permisos_extra|join:", "|default:"—" }}{% endif %}
+                </td>
+                <td class="hide-mobile text-num text-muted" style="font-size: 0.8125rem;">{{ u.last_login|date:"d/m/Y g:i a"|default:"Nunca" }}</td>
+                <td style="text-align: right; white-space: nowrap;">
+                    <a href="{% url 'editar_usuario' u.pk %}" class="btn btn-sm btn-icon" title="Editar usuario" aria-label="Editar a {{ u.username }}"><i class="bi bi-pencil"></i></a>
+                    {% if u.pk != request.user.pk %}
+                    <a href="{% url 'eliminar_usuario' u.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar usuario" aria-label="Eliminar a {{ u.username }}"><i class="bi bi-trash3"></i></a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="5">
+                    <div class="empty-state">
+                        <i class="bi bi-person-gear"></i>
+                        <span class="empty-title">{% if query %}Sin resultados para "{{ query }}"{% else %}Aún no hay usuarios{% endif %}</span>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

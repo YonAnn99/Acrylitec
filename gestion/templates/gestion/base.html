@@ -35,7 +35,7 @@
         <nav class="sidebar-nav">
             <div class="nav-group">
                 <span class="nav-group-label">Operación</span>
-                {% if es_admin %}
+                {% if puede.ver_dashboard %}
                 <a class="side-link {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}" {% if url_name == 'dashboard' %}aria-current="page"{% endif %}>
                     <i class="bi bi-grid-1x2"></i><span>Dashboard</span>
                 </a>
@@ -62,17 +62,24 @@
                 <a class="side-link {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' %}active{% endif %}" href="{% url 'lista_materiales' %}">
                     <i class="bi bi-layers"></i><span>Materiales</span>
                 </a>
-                <a class="side-link {% if url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' %}active{% endif %}" href="{% url 'lista_clientes' %}">
+                <a class="side-link {% if url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' %}active{% endif %}" href="{% url 'lista_clientes' %}">
                     <i class="bi bi-people"></i><span>Clientes</span>
                 </a>
             </div>
 
-            {% if es_admin %}
+            {% if es_admin or puede.configurar_precios %}
             <div class="nav-group">
                 <span class="nav-group-label">Ajustes</span>
+                {% if puede.configurar_precios %}
                 <a class="side-link {% if url_name == 'configuracion_precios' %}active{% endif %}" href="{% url 'configuracion_precios' %}">
                     <i class="bi bi-sliders"></i><span>Precios y tarifas</span>
                 </a>
+                {% endif %}
+                {% if es_admin %}
+                <a class="side-link {% if url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% endif %}" href="{% url 'lista_usuarios' %}">
+                    <i class="bi bi-person-gear"></i><span>Usuarios</span>
+                </a>
+                {% endif %}
             </div>
             {% endif %}
         </nav>
@@ -82,7 +89,7 @@
                 <span class="avatar">{{ request.user.username|slice:":2"|upper }}</span>
                 <span class="sidebar-user-text">
                     <span class="sidebar-user-name">{{ request.user.get_full_name|default:request.user.username }}</span>
-                    <span class="sidebar-user-role">{% if es_admin %}Administrador{% else %}{{ request.user.groups.all.0.name|default:"Usuario" }}{% endif %}</span>
+                    <span class="sidebar-user-role">{% if es_admin %}Administrador{% else %}Cajero{% endif %}</span>
                 </span>
             </div>
             <div class="sidebar-user-actions">
@@ -124,7 +131,7 @@
 
 <!-- ── Dock (móvil) ───────────────────────────────────────────────── -->
 <nav class="dock" aria-label="Navegación">
-    {% if es_admin %}
+    {% if puede.ver_dashboard %}
     <a class="dock-item {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}" {% if url_name == 'dashboard' %}aria-current="page"{% endif %}>
         {% if url_name == 'dashboard' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}
         <i class="bi bi-grid-1x2"></i><span>Inicio</span>
@@ -142,14 +149,14 @@
         {% if url_name == 'lista_productos' or url_name == 'crear_producto' or url_name == 'editar_producto' or url_name == 'eliminar_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}
         <i class="bi bi-box"></i><span>Productos</span>
     </a>
-    {% if not es_admin %}
+    {% if not puede.ver_dashboard %}
     <a class="dock-item {% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}" href="{% url 'inventario_productos' %}" {% if url_name == 'inventario_productos' %}aria-current="page"{% endif %}>
         {% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}
         <i class="bi bi-stack"></i><span>Inventario</span>
     </a>
     {% endif %}
-    <button class="dock-item {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'configuracion_precios' %}active{% elif es_admin %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}{% endif %}" type="button" id="dockMore" aria-expanded="false" aria-controls="dockSheet">
-        {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'configuracion_precios' %}<span class="dock-pill" aria-hidden="true"></span>{% elif es_admin %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}{% endif %}
+    <button class="dock-item {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}{% endif %}" type="button" id="dockMore" aria-expanded="false" aria-controls="dockSheet">
+        {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}<span class="dock-pill" aria-hidden="true"></span>{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}{% endif %}
         <i class="bi bi-grid-3x3-gap"></i><span>Más</span>
     </button>
 </nav>
@@ -159,21 +166,24 @@
 <div class="dock-sheet" id="dockSheet" role="dialog" aria-modal="true" aria-label="Más opciones" tabindex="-1">
     <div class="dock-sheet-handle" aria-hidden="true"></div>
     <div class="dock-sheet-grid">
-        {% if es_admin %}
+        {% if puede.ver_dashboard %}
         <a class="sheet-tile {% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}" href="{% url 'inventario_productos' %}" style="--i: 0;"><i class="bi bi-stack"></i><span>Inventario</span></a>
         {% endif %}
         <a class="sheet-tile {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' %}active{% endif %}" href="{% url 'lista_materiales' %}" style="--i: 1;"><i class="bi bi-layers"></i><span>Materiales</span></a>
-        <a class="sheet-tile {% if url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' %}active{% endif %}" href="{% url 'lista_clientes' %}" style="--i: 2;"><i class="bi bi-people"></i><span>Clientes</span></a>
-        {% if es_admin %}
+        <a class="sheet-tile {% if url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' %}active{% endif %}" href="{% url 'lista_clientes' %}" style="--i: 2;"><i class="bi bi-people"></i><span>Clientes</span></a>
+        {% if puede.configurar_precios %}
         <a class="sheet-tile {% if url_name == 'configuracion_precios' %}active{% endif %}" href="{% url 'configuracion_precios' %}" style="--i: 3;"><i class="bi bi-sliders"></i><span>Precios</span></a>
         {% endif %}
-        <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 4;"><i class="bi bi-display"></i><span>Monitor</span></a>
+        {% if es_admin %}
+        <a class="sheet-tile {% if url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% endif %}" href="{% url 'lista_usuarios' %}" style="--i: 4;"><i class="bi bi-person-gear"></i><span>Usuarios</span></a>
+        {% endif %}
+        <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 5;"><i class="bi bi-display"></i><span>Monitor</span></a>
     </div>
     <div class="dock-sheet-foot">
         <span class="avatar">{{ request.user.username|slice:":2"|upper }}</span>
         <span class="sidebar-user-text">
             <span class="sidebar-user-name">{{ request.user.get_full_name|default:request.user.username }}</span>
-            <span class="sidebar-user-role">{% if es_admin %}Administrador{% else %}{{ request.user.groups.all.0.name|default:"Usuario" }}{% endif %}</span>
+            <span class="sidebar-user-role">{% if es_admin %}Administrador{% else %}Cajero{% endif %}</span>
         </span>
         <a class="btn btn-sm" href="{% url 'logout' %}"><i class="bi bi-box-arrow-right"></i> Salir</a>
     </div>

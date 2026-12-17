@@ -18,7 +18,7 @@
 
 <!-- Resumen -->
 <section class="stat-strip" aria-label="Resumen">
-    {% if es_admin %}
+    {% if puede.ver_dashboard %}
     <div>
         <span class="kpi-label">Ingresos totales</span>
         <span class="kpi-value">${{ resumen.total_ingresos|floatformat:2 }}</span>

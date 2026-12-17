@@ -1,11 +1,11 @@
 import json
 from decimal import Decimal
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import DetalleVenta, Productos, Ventas
+from .models import Clientes, DetalleVenta, Productos, Ventas
 
 
 class NuevoPedidoTests(TestCase):
@@ -139,3 +139,171 @@ class MediaTests(TestCase):
                     resp = self.client.get(url)
                     self.assertEqual(resp.status_code, esperado, url)
                     resp.close()  # en Windows el archivo queda abierto si no se cierra
+
+
+class CrearProductoStockTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_user('cajero', password='x'))
+
+    def test_guarda_stock_al_crear(self):
+        self.client.post(reverse('crear_producto'), {'nombre': 'Llavero', 'precio_fijo': '50',
+                                                    'porcentaje_utilidad': '40',
+                                                    'stock_actual': '10', 'stock_minimo': '2'})
+        producto = Productos.objects.get(nombre='Llavero')
+        self.assertEqual((producto.stock_actual, producto.stock_minimo), (10, 2))
+
+    def test_rechaza_stock_negativo_y_conserva_lo_escrito(self):
+        resp = self.client.post(reverse('crear_producto'), {'nombre': 'Llavero', 'stock_actual': '-1'})
+        self.assertFalse(Productos.objects.exists())
+        self.assertContains(resp, 'value="Llavero"')
+
+
+class EditarClienteTests(TestCase):
+    def test_cajero_edita_cliente(self):
+        self.client.force_login(User.objects.create_user('cajero', password='x'))
+        cliente = Clientes.objects.create(nombre='Ana', telefono='111')
+        resp = self.client.post(reverse('editar_cliente', args=[cliente.pk]),
+                                {'nombre': 'Ana López', 'telefono': '222', 'email': '', 'direccion': ''})
+        self.assertRedirects(resp, reverse('lista_clientes'))
+        cliente.refresh_from_db()
+        self.assertEqual((cliente.nombre, cliente.telefono), ('Ana López', '222'))
+
+
+class PermisosExtraTests(TestCase):
+    def setUp(self):
+        self.cajero = User.objects.create_user('cajero', password='x')
+        self.client.force_login(self.cajero)
+        self.cliente = Clientes.objects.create(nombre='Ana')
+
+    def test_sin_permiso_no_elimina_clientes_ni_ve_dashboard(self):
+        for url in [reverse('dashboard'), reverse('eliminar_cliente', args=[self.cliente.pk])]:
+            resp = self.client.get(url)
+            self.assertTrue(resp.url.startswith('/sin-permiso/'), url)
+
+    def test_con_permiso_si_puede(self):
+        self.cajero.user_permissions.add(Permission.objects.get(codename='eliminar_clientes'))
+        self.client.post(reverse('eliminar_cliente', args=[self.cliente.pk]))
+        self.assertFalse(Clientes.objects.exists())
+        # Los demás permisos siguen cerrados
+        self.assertTrue(self.client.get(reverse('dashboard')).url.startswith('/sin-permiso/'))
+
+
+class UsuariosTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user('jefe', password='x')
+        self.admin.groups.add(Group.objects.create(name='Administrador'))
+        self.client.force_login(self.admin)
+
+    def test_cajero_no_entra_a_usuarios(self):
+        self.client.force_login(User.objects.create_user('cajero', password='x'))
+        for url in [reverse('lista_usuarios'), reverse('crear_usuario')]:
+            self.assertTrue(self.client.get(url).url.startswith('/sin-permiso/'), url)
+
+    def test_crea_usuario_con_contrasena_generada_y_puede_entrar(self):
+        resp = self.client.post(reverse('crear_usuario'), {
+            'username': 'maria', 'first_name': 'María', 'rol': 'cajero', 'activo': 'on',
+            'password': '', 'permisos': ['ver_dashboard', 'no_existe'],
+        })
+        contrasena = resp.context['contrasena']
+        self.assertEqual(len(contrasena), 12)
+        maria = User.objects.get(username='maria')
+        self.assertNotEqual(maria.password, contrasena)  # guardada con hash
+        self.assertEqual([p.codename for p in maria.user_permissions.all()], ['ver_dashboard'])
+        self.client.logout()
+        resp = self.client.post(reverse('login'), {'username': 'maria', 'password': contrasena})
+        self.assertRedirects(resp, reverse('dashboard'))
+
+    def test_contrasena_escrita_debe_ser_segura(self):
+        self.client.post(reverse('crear_usuario'), {'username': 'maria', 'first_name': 'María', 'rol': 'cajero',
+                                                   'activo': 'on', 'password': '123'})
+        self.assertFalse(User.objects.filter(username='maria').exists())
+
+    def test_usuario_repetido(self):
+        self.client.post(reverse('crear_usuario'), {'username': 'JEFE', 'first_name': 'Otro', 'rol': 'cajero', 'activo': 'on'})
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_nombre_obligatorio(self):
+        self.client.post(reverse('crear_usuario'), {'username': 'maria', 'rol': 'cajero', 'activo': 'on'})
+        self.assertFalse(User.objects.filter(username='maria').exists())
+
+    def test_no_se_elimina_ni_se_quita_admin_a_si_mismo(self):
+        self.client.post(reverse('eliminar_usuario', args=[self.admin.pk]))
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+        self.client.post(reverse('editar_usuario', args=[self.admin.pk]),
+                         {'username': 'jefe', 'first_name': 'Jefe', 'rol': 'cajero', 'activo': 'on'})
+        self.assertTrue(self.admin.groups.filter(name='Administrador').exists())
+
+    def test_restablecer_contrasena(self):
+        cajero = User.objects.create_user('cajero', password='vieja-123-xyz')
+        resp = self.client.post(reverse('restablecer_contrasena', args=[cajero.pk]), {'password': ''})
+        cajero.refresh_from_db()
+        self.assertTrue(cajero.check_password(resp.context['contrasena']))
+        self.assertFalse(cajero.check_password('vieja-123-xyz'))
+
+
+class EditarVentaTests(TestCase):
+    def setUp(self):
+        self.vendedor = User.objects.create_user('vendedor', password='x')
+        self.client.force_login(self.vendedor)
+        self.fijo = Productos.objects.create(nombre='Llavero', precio_fijo=Decimal('50.00'), stock_actual=10)
+        self.medida = Productos.objects.create(nombre='Letrero')
+        data = self._post(reverse('nuevo_pedido'),
+                          carrito=[{'producto_id': self.fijo.pk, 'cantidad': 4, 'subtotal': 200}],
+                          monto_abonado='100')
+        self.venta = Ventas.objects.get(pk=data['venta_id'])
+
+    def _post(self, url, **payload):
+        payload.setdefault('estatus', 'pendiente')
+        return self.client.post(url, data=json.dumps(payload), content_type='application/json').json()
+
+    def test_editar_reemplaza_renglones_y_ajusta_stock(self):
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.stock_actual, 6)
+        # Otro usuario edita: "Atendió" no cambia
+        self.client.force_login(User.objects.create_user('otro', password='x'))
+        data = self._post(reverse('editar_venta', args=[self.venta.pk]), estatus='en_produccion',
+                          monto_abonado='150', carrito=[
+                              {'producto_id': self.fijo.pk, 'cantidad': 1, 'subtotal': 50},
+                              {'producto_id': self.medida.pk, 'cantidad': 1, 'subtotal': 120},
+                          ])
+        self.assertTrue(data['ok'], data)
+        self.assertEqual(data['venta_id'], self.venta.pk)
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.stock_actual, 9)  # devolvió 4 y descontó 1
+        self.venta.refresh_from_db()
+        self.assertEqual(self.venta.detalles.count(), 2)
+        self.assertEqual(self.venta.estatus, 'en_produccion')
+        self.assertEqual(self.venta.monto_abonado, Decimal('150.00'))
+        self.assertEqual(self.venta.atendio, self.vendedor)
+        self.assertEqual(Ventas.objects.count(), 1)
+
+    def test_puede_usar_el_stock_que_ya_tenia_la_venta(self):
+        # Hay 6 libres + 4 de esta venta = 10
+        data = self._post(reverse('editar_venta', args=[self.venta.pk]),
+                          carrito=[{'producto_id': self.fijo.pk, 'cantidad': 10, 'subtotal': 500}])
+        self.assertTrue(data['ok'], data)
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.stock_actual, 0)
+
+    def test_error_no_cambia_nada(self):
+        data = self._post(reverse('editar_venta', args=[self.venta.pk]),
+                          carrito=[{'producto_id': self.fijo.pk, 'cantidad': 11, 'subtotal': 550}])
+        self.assertFalse(data['ok'])
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.stock_actual, 6)
+        self.assertEqual(self.venta.detalles.get().cantidad, 4)
+
+    def test_entregada_no_se_edita(self):
+        Ventas.objects.filter(pk=self.venta.pk).update(estatus='entregada')
+        resp = self.client.get(reverse('editar_venta', args=[self.venta.pk]))
+        self.assertRedirects(resp, reverse('detalle_venta', args=[self.venta.pk]))
+        data = self._post(reverse('editar_venta', args=[self.venta.pk]),
+                          carrito=[{'producto_id': self.fijo.pk, 'cantidad': 1, 'subtotal': 50}])
+        self.assertFalse(data['ok'])
+        self.assertNotContains(self.client.get(reverse('detalle_venta', args=[self.venta.pk])), 'Editar venta')
+
+    def test_pos_abre_con_el_pedido_cargado(self):
+        resp = self.client.get(reverse('editar_venta', args=[self.venta.pk]))
+        self.assertContains(resp, 'Editar venta VTA-')
+        self.assertContains(resp, 'id="pedido-inicial"')
+        self.assertContains(resp, 'data-stock-actual="10"')  # 6 libres + 4 de esta venta

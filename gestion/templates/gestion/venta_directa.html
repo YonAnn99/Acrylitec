@@ -2,11 +2,17 @@
 {% block content %}
 <header class="page-header">
     <div class="page-heading">
+        {% if venta_edicion %}
+        <a class="page-eyebrow" href="{% url 'detalle_venta' venta_edicion.id_venta %}"><i class="bi bi-chevron-left"></i> VTA-{{ venta_edicion.id_venta|stringformat:"04d" }}</a>
+        <h1 class="page-title">Editar venta VTA-{{ venta_edicion.id_venta|stringformat:"04d" }}</h1>
+        <p class="page-subtitle">Cambia artículos, cliente o cobro. Al guardar se reemplaza el pedido y se ajusta el inventario.</p>
+        {% else %}
         <span class="page-eyebrow">Operación / Punto de venta</span>
         <h1 class="page-title">Nuevo pedido</h1>
+        {% endif %}
     </div>
     <div class="page-actions">
-        <a href="{% url 'lista_ventas' %}" class="btn"><i class="bi bi-x-lg"></i> Cancelar</a>
+        <a href="{% if venta_edicion %}{% url 'detalle_venta' venta_edicion.id_venta %}{% else %}{% url 'lista_ventas' %}{% endif %}" class="btn"><i class="bi bi-x-lg"></i> Cancelar</a>
     </div>
 </header>
 
@@ -57,7 +63,7 @@
                                     {% for p in productos %}
                                     <option value="{{ p.id_producto }}"
                                         data-precio-fijo="{{ p.precio_fijo|default:'' }}"
-                                        data-stock-actual="{{ p.stock_actual }}"
+                                        data-stock-actual="{{ p.stock_pos }}"
                                         data-detalle="{{ p.detalle|default:'' }}">
                                         {{ p.nombre }}
                                     </option>
@@ -174,7 +180,7 @@
                         <input type="date" id="id_fecha_entrega" class="form-control">
                     </div>
                     <div>
-                        <label class="form-label" for="id_estatus">Estatus inicial</label>
+                        <label class="form-label" for="id_estatus">{% if venta_edicion %}Estatus{% else %}Estatus inicial{% endif %}</label>
                         <select name="estatus" id="id_estatus" class="form-select">
                             <option value="cotizacion">Solo cotización</option>
                             <option value="pendiente">Pendiente</option>
@@ -219,7 +225,7 @@
             <h2 id="gran-total-display" class="total-panel-value">$0.00</h2>
             <button type="button" id="btn-finalizar" onclick="guardarVentaCompleta()"
                 class="btn btn-lg" style="background: var(--clr-on-accent); color: var(--clr-accent); border-color: transparent; width: 100%; margin-top: 6px;">
-                Confirmar pedido
+                {% if venta_edicion %}Guardar cambios{% else %}Confirmar pedido{% endif %}
             </button>
         </section>
     </aside>
@@ -350,7 +356,9 @@
     const tarifaLaser = parseFloat("{{ tarifa_laser|default:'0' }}".replace(',', '.')) || 0;
     const CSRF = document.querySelector('[name=csrfmiddlewaretoken]').value;
     const URL_CREAR_CLIENTE = "{% url 'crear_cliente_ajax' %}";
-    const URL_NUEVO_PEDIDO = "{% url 'nuevo_pedido' %}";
+    // Al editar, el mismo POS guarda sobre la venta existente
+    const URL_NUEVO_PEDIDO = "{% if venta_edicion %}{% url 'editar_venta' venta_edicion.id_venta %}{% else %}{% url 'nuevo_pedido' %}{% endif %}";
+    const TEXTO_BOTON = "{% if venta_edicion %}Guardar cambios{% else %}Confirmar pedido{% endif %}";
 
     let carrito = [];
     let granTotal = 0;
@@ -770,12 +778,12 @@
             } else {
                 alert('Error en el servidor: ' + data.error);
                 btn.disabled = false;
-                btn.innerText = 'Confirmar pedido';
+                btn.innerText = TEXTO_BOTON;
             }
         } catch {
             alert('Error de conexión');
             btn.disabled = false;
-            btn.innerText = 'Confirmar pedido';
+            btn.innerText = TEXTO_BOTON;
         }
     }
 
@@ -886,4 +894,32 @@
             });
     });  
 </script>
+
+{% if venta_edicion %}
+{{ pedido_inicial|json_script:"pedido-inicial" }}
+<script>
+    // ══════════════════════════════════════════════════════
+    // EDITAR VENTA: cargar el pedido guardado en el POS
+    // ══════════════════════════════════════════════════════
+    document.addEventListener('DOMContentLoaded', function () {
+        const p = JSON.parse(document.getElementById('pedido-inicial').textContent);
+        const val = (id, v) => { document.getElementById(id).value = v; };
+
+        val('id_cliente', p.cliente_id);
+        if (typeof jQuery !== 'undefined') $('#id_cliente').trigger('change.select2');
+        val('id_descuento', p.descuento_porcentaje);
+        val('id_forma_pago', p.forma_pago);
+        val('id_fecha_entrega', p.fecha_entrega);
+        val('id_estatus', p.estatus);
+        document.getElementById('id_iva').checked = p.incluye_iva;
+
+        carrito = p.carrito;
+        // El anticipo guardado se respeta: no se reemplaza por el total
+        const abono = document.getElementById('id_monto_abonado');
+        abono.dataset.modificado = 'true';
+        renderCarrito();
+        abono.value = p.monto_abonado;
+    });
+</script>
+{% endif %}
 {% endblock %}

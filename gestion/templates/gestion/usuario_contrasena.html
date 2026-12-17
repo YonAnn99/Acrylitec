@@ -1,0 +1,42 @@
+{% extends 'gestion/base.html' %}
+
+{% block title %}Contraseña de {{ usuario.username }} — Acrylitec{% endblock %}
+
+{% block content %}
+<section class="card confirm-card">
+    <span class="confirm-icon"><i class="bi bi-key"></i></span>
+    <h1 class="confirm-title">{% if nuevo %}Usuario creado{% else %}Contraseña restablecida{% endif %}</h1>
+    <p style="margin: 0;">Entrégale estos datos a <strong style="color: var(--clr-text);">{{ usuario.get_full_name|default:usuario.username }}</strong>.</p>
+
+    <dl style="margin: 0; text-align: left; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--radius-md); background: var(--clr-surface-alt);">
+        <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center;">
+            <dt class="text-muted" style="font-weight: 400;">Usuario</dt>
+            <dd class="text-num" style="margin: 0; font-weight: 600;">{{ usuario.username }}</dd>
+        </div>
+        <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center;">
+            <dt class="text-muted" style="font-weight: 400;">Contraseña</dt>
+            <dd style="margin: 0; display: flex; align-items: center; gap: 8px;">
+                <code id="contrasena" style="font-size: 1.0625rem; font-weight: 600; color: var(--clr-text); user-select: all;">{{ contrasena }}</code>
+                <button type="button" class="btn btn-sm" id="btnCopiar"><i class="bi bi-clipboard"></i> Copiar</button>
+            </dd>
+        </div>
+    </dl>
+
+    <p style="margin: 0; font-size: 0.875rem;"><i class="bi bi-exclamation-triangle"></i> Esta contraseña <strong>no se volverá a mostrar</strong>. Si se pierde, restablécela desde Usuarios.</p>
+    <div class="confirm-actions">
+        <a href="{% url 'lista_usuarios' %}" class="btn btn-primary"><i class="bi bi-check-lg"></i> Listo</a>
+    </div>
+</section>
+
+<script>
+document.getElementById('btnCopiar').addEventListener('click', async function () {
+    const texto = 'Usuario: {{ usuario.username|escapejs }}\nContraseña: {{ contrasena|escapejs }}';
+    try {
+        await navigator.clipboard.writeText(texto);
+        this.innerHTML = '<i class="bi bi-check-lg"></i> Copiado';
+    } catch (e) {
+        window.getSelection().selectAllChildren(document.getElementById('contrasena'));
+    }
+});
+</script>
+{% endblock %}

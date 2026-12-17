@@ -234,3 +234,23 @@ class DetalleVenta(models.Model):
 
     class Meta:
         db_table = 'detalle_venta'
+
+# ── Permisos del sistema ──
+class PermisoSistema(models.Model):
+    """
+    Sin tabla: solo declara los permisos extra que el administrador
+    puede darle a un cajero desde el módulo Usuarios.
+    """
+    class Meta:
+        managed = False
+        default_permissions = ()
+        verbose_name = "Permiso del sistema"
+        verbose_name_plural = "Permisos del sistema"
+        permissions = [
+            ('ver_dashboard', 'Ver dashboard e ingresos totales'),
+            ('configurar_precios', 'Configurar precios'),
+            ('editar_productos', 'Editar productos'),
+            ('eliminar_productos', 'Eliminar productos'),
+            ('eliminar_clientes', 'Eliminar clientes'),
+            ('eliminar_materiales', 'Eliminar materiales'),
+        ]

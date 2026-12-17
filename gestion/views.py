@@ -1,4 +1,5 @@
 import os
+import secrets
 import uuid
 import datetime
 import json
@@ -14,13 +15,16 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import Group, Permission, User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
 from django.utils import timezone
 
 from .models import (
     Materiales, Clientes, Cotizaciones, Productos,
-    TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta
+    TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta, PermisoSistema
 )
 
 logger = logging.getLogger(__name__)
@@ -102,6 +106,20 @@ def es_admin(user):
         user.is_superuser or user.groups.filter(name='Administrador').exists()
     )
 
+
+# Permisos extra que el admin puede darle a un cajero (ver PermisoSistema)
+PERMISOS_SISTEMA = [codigo for codigo, _ in PermisoSistema._meta.permissions]
+
+
+def puede(user, permiso):
+    """El administrador puede todo; el cajero, solo los permisos extra que se le dieron."""
+    return es_admin(user) or (user.is_authenticated and user.has_perm(f'gestion.{permiso}'))
+
+
+def requiere_permiso(permiso):
+    return user_passes_test(lambda u: puede(u, permiso), login_url='/sin-permiso/')
+
+
 @login_required
 def crear_producto_rapido(request):
     if request.method == 'POST':
@@ -154,7 +172,7 @@ def login_view(request):
     error = None
     
     if request.user.is_authenticated:
-         if es_admin(request.user):
+         if puede(request.user, 'ver_dashboard'):
             return redirect('dashboard')
          else:
              return redirect('lista_ventas')
@@ -164,7 +182,7 @@ def login_view(request):
         user = authenticate(request, username=username, password=password)
         if user:
             login(request, user)
-            if es_admin(user):
+            if puede(user, 'ver_dashboard'):
                 return redirect('dashboard')
             else:
                 return redirect('lista_ventas')
@@ -265,10 +283,28 @@ def crear_cliente(request):
             direccion=request.POST.get('direccion')
         )
         return redirect('lista_clientes')
-    return render(request, 'gestion/cliente_form.html')
+    return render(request, 'gestion/cliente_form.html', {'accion': 'Crear'})
+
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+def editar_cliente(request, pk):
+    cliente = get_object_or_404(Clientes, pk=pk)
+    if request.method == 'POST':
+        nombre = (request.POST.get('nombre') or '').strip()
+        if not nombre:
+            messages.error(request, 'El nombre del cliente es obligatorio.')
+            return render(request, 'gestion/cliente_form.html', {'accion': 'Editar', 'cliente': cliente})
+        cliente.nombre = nombre
+        cliente.telefono = request.POST.get('telefono')
+        cliente.email = request.POST.get('email')
+        cliente.direccion = request.POST.get('direccion')
+        cliente.save()
+        messages.success(request, f'Cliente "{cliente.nombre}" actualizado correctamente.')
+        return redirect('lista_clientes')
+    return render(request, 'gestion/cliente_form.html', {'accion': 'Editar', 'cliente': cliente})
+
+@login_required
+@requiere_permiso('eliminar_clientes')
 def eliminar_cliente(request, pk):
     cliente = get_object_or_404(Clientes, pk=pk)
     
@@ -343,7 +379,7 @@ def crear_material(request):
 
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+@requiere_permiso('eliminar_materiales')
 def eliminar_material(request, id):
     material = get_object_or_404(Materiales, pk=id)
 
@@ -450,11 +486,21 @@ def lista_productos(request):
 @login_required
 def crear_producto(request):
     if request.method == 'POST':
+        # Si algo falla, el formulario vuelve con lo que ya se había escrito
+        contexto_error = {'accion': 'Crear', 'datos': request.POST}
         try:
             utilidad, precio_fijo = _datos_producto(request.POST)
         except ValueError as e:
             messages.error(request, str(e))
-            return render(request, 'gestion/producto_form.html', {'accion': 'Crear'})
+            return render(request, 'gestion/producto_form.html', contexto_error)
+        try:
+            stock_actual = _entero(request.POST.get('stock_actual'))
+            stock_minimo = _entero(request.POST.get('stock_minimo'))
+            if stock_actual < 0 or stock_minimo < 0:
+                raise ValueError
+        except ValueError:
+            messages.error(request, 'El stock debe ser un número entero positivo.')
+            return render(request, 'gestion/producto_form.html', contexto_error)
 
         # 🔴 REVISA AMBOS BOTONES
         foto_archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
@@ -466,7 +512,7 @@ def crear_producto(request):
                 foto_path = default_storage.save(f"productos/{uuid.uuid4().hex}{ext}", foto_archivo)
             except ValueError as e:
                 messages.error(request, str(e))
-                return render(request, 'gestion/producto_form.html', {'accion': 'Crear'})
+                return render(request, 'gestion/producto_form.html', contexto_error)
 
         Productos.objects.create(
             nombre=request.POST.get('nombre'),
@@ -474,13 +520,15 @@ def crear_producto(request):
             porcentaje_utilidad=utilidad,
             precio_fijo=precio_fijo,
             foto=foto_path,
+            stock_actual=stock_actual,
+            stock_minimo=stock_minimo,
         )
         return redirect('lista_productos')
     return render(request, 'gestion/producto_form.html', {'accion': 'Crear'})
 
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+@requiere_permiso('editar_productos')
 def editar_producto(request, pk):
     producto = get_object_or_404(Productos, pk=pk)
     if request.method == 'POST':
@@ -517,7 +565,7 @@ def editar_producto(request, pk):
 
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+@requiere_permiso('eliminar_productos')
 def eliminar_producto(request, pk):
     producto = get_object_or_404(Productos, pk=pk)
     # DetalleVenta.id_producto es CASCADE: borrar el producto borraría renglones de ventas
@@ -544,130 +592,206 @@ def eliminar_producto(request, pk):
 #  MÓDULO UNIFICADO: NUEVO PEDIDO
 # ─────────────────────────────────────────
 
+def _venta_editable(venta):
+    """Se puede editar en el POS si no está entregada y tiene renglones (no es del modelo viejo)."""
+    return venta.estatus != 'entregada' and (venta.detalles.exists() or not venta.id_cotizacion_id)
+
+
+def _guardar_pedido(request, data, venta=None):
+    """
+    Crea la venta (venta=None) o reemplaza la que se está editando.
+    Todo o nada: si un renglón falla (p. ej. sin stock) no queda la venta
+    a medias ni stock movido. Lanza ValueError con un mensaje para el usuario.
+    """
+    # ── Validaciones antes de guardar nada ──
+    carrito = data.get('carrito') or []
+    if not carrito:
+        raise ValueError('El pedido no tiene artículos.')
+
+    estatus = data.get('estatus') or 'pendiente'
+    if estatus not in dict(Ventas.ESTATUS_CHOICES):
+        raise ValueError('Estatus no válido.')
+
+    descuento = _decimal(data.get('descuento_porcentaje'))
+    if not (Decimal('0') <= descuento <= Decimal('100')):
+        raise ValueError('El descuento debe estar entre 0 y 100 %.')
+
+    monto_abonado = _decimal(data.get('monto_abonado'))
+    if monto_abonado < 0:
+        raise ValueError('El abono no puede ser negativo.')
+
+    # Si viene vacío, se queda como None para "Público General"
+    cliente_id = data.get('cliente_id')
+    cliente = Clientes.objects.filter(pk=cliente_id).first() if cliente_id else None
+
+    alertas_stock = []
+
+    with transaction.atomic():
+        campos = dict(
+            id_cliente=cliente,
+            monto_abonado=monto_abonado,
+            estatus=estatus,
+            fecha_entrega=data.get('fecha_entrega') or None,
+            descuento_porcentaje=descuento,
+            incluye_iva=bool(data.get('incluye_iva', False)),
+            forma_pago=_forma_pago_valida(data.get('forma_pago')),
+        )
+        if venta is None:
+            venta = Ventas.objects.create(atendio=request.user, **campos)
+        else:
+            # Se vuelve a leer bloqueada para que nadie la cambie a la vez
+            venta = Ventas.objects.select_for_update().get(pk=venta.pk)
+            if not _venta_editable(venta):
+                raise ValueError('Esta venta ya fue entregada y no se puede editar.')
+            # Devolver al inventario lo que tenía la venta antes de editarla
+            for det in venta.detalles.all():
+                producto = Productos.objects.select_for_update().filter(pk=det.id_producto_id).first()
+                if producto and producto.precio_fijo is not None:
+                    producto.stock_actual += det.cantidad
+                    producto.save(update_fields=['stock_actual'])
+            venta.detalles.all().delete()
+            for campo, valor in campos.items():
+                setattr(venta, campo, valor)
+            venta.save()  # "Atendió" y la fecha de registro no cambian
+
+        for item in carrito:
+            producto = (Productos.objects.select_for_update()
+                        .filter(pk=item.get('producto_id')).first())
+            if not producto:
+                raise ValueError('Uno de los productos del pedido ya no existe.')
+
+            cantidad = _entero(item.get('cantidad'), 1)
+            if cantidad < 1:
+                raise ValueError('La cantidad debe ser al menos 1.')
+
+            # El precio puede venir del cálculo, del precio fijo o del
+            # precio manual del cajero; solo se exige que no sea negativo.
+            subtotal = _decimal(item.get('subtotal')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            if subtotal < 0:
+                raise ValueError(f'El precio de "{producto.nombre}" no puede ser negativo.')
+
+            # Validar stock del producto con precio fijo
+            if producto.precio_fijo is not None and producto.stock_actual < cantidad:
+                raise ValueError(
+                    f'Stock insuficiente para "{producto.nombre}". '
+                    f'Disponible: {producto.stock_actual}, solicitado: {cantidad}.')
+
+            DetalleVenta.objects.create(
+                id_venta=venta,
+                id_producto=producto,
+                cantidad=cantidad,
+                largo_pza=_decimal(item.get('largo')),
+                ancho_pza=_decimal(item.get('ancho')),
+                espesor_mm=_decimal(item.get('espesor')),
+                minutos_lazer=int(_decimal(item.get('minutos_laser'))),
+                subtotal=subtotal,
+            )
+
+            # Descontar stock del producto si tiene precio fijo
+            if producto.precio_fijo is not None:
+                producto.stock_actual -= cantidad
+                producto.save(update_fields=['stock_actual'])
+
+                if producto.stock_actual <= producto.stock_minimo:
+                    alertas_stock.append({
+                        'nombre': producto.nombre,
+                        'actual': producto.stock_actual,
+                        'minimo': producto.stock_minimo,
+                    })
+
+        # El abono no puede pasar del total (se tolera la diferencia
+        # de centavos por redondeo del navegador)
+        total = _total_venta(venta)
+        if monto_abonado > total:
+            if monto_abonado - total > Decimal('1.00'):
+                raise ValueError(
+                    f'El abono (${monto_abonado}) es mayor al total del pedido '
+                    f'(${total.quantize(Decimal("0.01"))}).')
+            venta.monto_abonado = total.quantize(Decimal('0.01'))
+            venta.save(update_fields=['monto_abonado'])
+
+    return venta, alertas_stock
+
+
+def _respuesta_pedido(request, venta=None):
+    """Recibe el JSON del POS y responde {'ok': ...} (nuevo pedido o edición)."""
+    try:
+        data = json.loads(request.body)
+        venta, alertas_stock = _guardar_pedido(request, data, venta)
+        return JsonResponse({'ok': True, 'venta_id': venta.id_venta, 'alertas_stock': alertas_stock})
+    except (ValueError, ArithmeticError) as e:
+        return JsonResponse({'ok': False, 'error': str(e) or 'Datos no válidos en el pedido.'})
+    except Exception:
+        logger.exception('Error al guardar el pedido')
+        return JsonResponse({'ok': False, 'error': 'No se pudo guardar el pedido. Intenta de nuevo.'})
+
+
+def _contexto_pos(venta=None):
+    productos = list(Productos.objects.all())
+    # Al editar, las piezas que ya tiene la venta también están disponibles
+    reservado = defaultdict(int)
+    if venta is not None:
+        for det in venta.detalles.all():
+            reservado[det.id_producto_id] += det.cantidad
+    for p in productos:
+        p.stock_pos = p.stock_actual + reservado[p.pk]
+    return {
+        'clientes': Clientes.objects.all(),
+        'productos': productos,
+        'materiales_tabulador': TabuladorCostos.objects.order_by('espesor_mm'),
+        'tarifa_laser': _get_tarifa_laser(),
+    }
+
+
 @login_required
 def nuevo_pedido(request):
-    clientes = Clientes.objects.all()
-    productos = Productos.objects.all()
-    materiales_tabulador = TabuladorCostos.objects.order_by('espesor_mm')
+    if request.method == 'POST' and request.headers.get('Content-Type') == 'application/json':
+        return _respuesta_pedido(request)
+    return render(request, 'gestion/venta_directa.html', _contexto_pos())
 
-    if request.method == 'POST':
-        
-        if request.headers.get('Content-Type') == 'application/json':
-            try:
-                data = json.loads(request.body)
 
-                # ── Validaciones antes de guardar nada ──
-                carrito = data.get('carrito') or []
-                if not carrito:
-                    raise ValueError('El pedido no tiene artículos.')
+@login_required
+def editar_venta(request, pk):
+    """Abre la venta en el punto de venta para cambiarla (mientras no esté entregada)."""
+    venta = get_object_or_404(Ventas, pk=pk)
+    if not _venta_editable(venta):
+        msg = ('Esta venta ya fue entregada y no se puede editar.' if venta.estatus == 'entregada'
+               else 'Esta venta es del formato anterior y no se puede editar en el punto de venta.')
+        if request.method == 'POST':
+            return JsonResponse({'ok': False, 'error': msg})
+        messages.error(request, msg)
+        return redirect('detalle_venta', pk=pk)
 
-                estatus = data.get('estatus') or 'pendiente'
-                if estatus not in dict(Ventas.ESTATUS_CHOICES):
-                    raise ValueError('Estatus no válido.')
+    if request.method == 'POST' and request.headers.get('Content-Type') == 'application/json':
+        return _respuesta_pedido(request, venta)
 
-                descuento = _decimal(data.get('descuento_porcentaje'))
-                if not (Decimal('0') <= descuento <= Decimal('100')):
-                    raise ValueError('El descuento debe estar entre 0 y 100 %.')
+    carrito = [{
+        'producto_id': det.id_producto_id,
+        'producto_nombre': det.id_producto.nombre,
+        'producto_detalle': det.id_producto.detalle or '',
+        'largo': float(det.largo_pza or 0),
+        'ancho': float(det.ancho_pza or 0),
+        'espesor': float(det.espesor_mm or 0),
+        'minutos_laser': det.minutos_lazer or 0,
+        'cantidad': det.cantidad,
+        'subtotal': float(det.subtotal),
+    } for det in venta.detalles.select_related('id_producto').order_by('id_detalle')]
 
-                monto_abonado = _decimal(data.get('monto_abonado'))
-                if monto_abonado < 0:
-                    raise ValueError('El abono no puede ser negativo.')
-
-                # 1. Buscar cliente (Si viene vacío, se queda como None para "Público General")
-                cliente_id = data.get('cliente_id')
-                cliente = Clientes.objects.filter(pk=cliente_id).first() if cliente_id else None
-
-                alertas_stock = []
-
-                # Todo o nada: si un renglón falla (p. ej. sin stock) no queda
-                # la venta a medias ni stock descontado.
-                with transaction.atomic():
-                    venta = Ventas.objects.create(
-                        id_cliente=cliente,
-                        monto_abonado=monto_abonado,
-                        estatus=estatus,
-                        fecha_entrega=data.get('fecha_entrega') or None,
-                        descuento_porcentaje=descuento,
-                        incluye_iva=bool(data.get('incluye_iva', False)),
-                        atendio=request.user,
-                        forma_pago=_forma_pago_valida(data.get('forma_pago')),
-                    )
-
-                    subtotal_bruto = Decimal('0')
-                    for item in carrito:
-                        producto = (Productos.objects.select_for_update()
-                                    .filter(pk=item.get('producto_id')).first())
-                        if not producto:
-                            raise ValueError('Uno de los productos del pedido ya no existe.')
-
-                        cantidad = _entero(item.get('cantidad'), 1)
-                        if cantidad < 1:
-                            raise ValueError('La cantidad debe ser al menos 1.')
-
-                        # El precio puede venir del cálculo, del precio fijo o del
-                        # precio manual del cajero; solo se exige que no sea negativo.
-                        subtotal = _decimal(item.get('subtotal')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                        if subtotal < 0:
-                            raise ValueError(f'El precio de "{producto.nombre}" no puede ser negativo.')
-                        subtotal_bruto += subtotal
-
-                        # Validar stock del producto con precio fijo
-                        if producto.precio_fijo is not None and producto.stock_actual < cantidad:
-                            raise ValueError(
-                                f'Stock insuficiente para "{producto.nombre}". '
-                                f'Disponible: {producto.stock_actual}, solicitado: {cantidad}.')
-
-                        DetalleVenta.objects.create(
-                            id_venta=venta,
-                            id_producto=producto,
-                            cantidad=cantidad,
-                            largo_pza=_decimal(item.get('largo')),
-                            ancho_pza=_decimal(item.get('ancho')),
-                            espesor_mm=_decimal(item.get('espesor')),
-                            minutos_lazer=int(_decimal(item.get('minutos_laser'))),
-                            subtotal=subtotal,
-                        )
-
-                        # 3. Descontar stock del producto si tiene precio fijo
-                        if producto.precio_fijo is not None:
-                            producto.stock_actual -= cantidad
-                            producto.save(update_fields=['stock_actual'])
-
-                            if producto.stock_actual <= producto.stock_minimo:
-                                alertas_stock.append({
-                                    'nombre': producto.nombre,
-                                    'actual': producto.stock_actual,
-                                    'minimo': producto.stock_minimo,
-                                })
-
-                    # El abono no puede pasar del total (se tolera la diferencia
-                    # de centavos por redondeo del navegador)
-                    total = _total_venta(venta)
-                    if monto_abonado > total:
-                        if monto_abonado - total > Decimal('1.00'):
-                            raise ValueError(
-                                f'El abono (${monto_abonado}) es mayor al total del pedido '
-                                f'(${total.quantize(Decimal("0.01"))}).')
-                        venta.monto_abonado = total.quantize(Decimal('0.01'))
-                        venta.save(update_fields=['monto_abonado'])
-
-                return JsonResponse({
-                    'ok': True,
-                    'venta_id': venta.id_venta,
-                    'alertas_stock': alertas_stock,
-                })
-            except (ValueError, ArithmeticError) as e:
-                return JsonResponse({'ok': False, 'error': str(e) or 'Datos no válidos en el pedido.'})
-            except Exception:
-                logger.exception('Error al guardar el pedido')
-                return JsonResponse({'ok': False, 'error': 'No se pudo guardar el pedido. Intenta de nuevo.'})
-
-    return render(request, 'gestion/venta_directa.html', {
-        'clientes': clientes,
-        'productos': productos,
-        'materiales_tabulador': materiales_tabulador,
-        'tarifa_laser': _get_tarifa_laser(),
+    contexto = _contexto_pos(venta)
+    contexto.update({
+        'venta_edicion': venta,
+        'pedido_inicial': {
+            'carrito': carrito,
+            'cliente_id': venta.id_cliente_id or '',
+            'monto_abonado': str(venta.monto_abonado or 0),
+            'forma_pago': venta.forma_pago or 'efectivo',
+            'estatus': venta.estatus,
+            'fecha_entrega': venta.fecha_entrega.isoformat() if venta.fecha_entrega else '',
+            'descuento_porcentaje': str(venta.descuento_porcentaje or 0),
+            'incluye_iva': bool(venta.incluye_iva),
+        },
     })
+    return render(request, 'gestion/venta_directa.html', contexto)
 
 
 # ─────────────────────────────────────────
@@ -834,6 +958,7 @@ def detalle_venta(request, pk):
         'lineas':       lineas,
         'resumen':      resumen,
         'whatsapp_url': '#',  # se reemplaza en JS con el mensaje dinámico
+        'editable':     _venta_editable(venta),
     })
 
 
@@ -920,7 +1045,7 @@ def _get_total_venta_val(venta):
     return float(_total_venta(venta))
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+@requiere_permiso('ver_dashboard')
 def dashboard(request):
     hoy = timezone.localdate()
     ESTATUS_INGRESO = ('pagada', 'entregada')   # ambos cuentan como cobrado
@@ -1040,7 +1165,7 @@ def nueva_cotizacion(request):
 # ─────────────────────────────────────────
 
 @login_required
-@user_passes_test(es_admin, login_url='/sin-permiso/')
+@requiere_permiso('configurar_precios')
 def configuracion_precios(request):
     config = ConfiguracionPrecios.get_config()
     productos = Productos.objects.all()
@@ -1101,4 +1226,235 @@ def pantalla_pendientes(request):
 
     return render(request, 'gestion/pantalla_pendientes.html', {
         'pedidos_activos': pedidos_activos,
+    })
+
+
+# ─────────────────────────────────────────
+#  USUARIOS (solo administrador)
+# ─────────────────────────────────────────
+
+# Sin caracteres que se confunden al dictarlos (0/O, 1/l/I)
+ALFABETO_CONTRASENA = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+
+def _generar_contrasena(longitud=12):
+    return ''.join(secrets.choice(ALFABETO_CONTRASENA) for _ in range(longitud))
+
+
+def _rol_admin(usuario):
+    """Como es_admin(), pero usando los grupos ya precargados (sin consultas extra)."""
+    return usuario.is_superuser or any(g.name == 'Administrador' for g in usuario.groups.all())
+
+
+def _admins_activos():
+    return (User.objects.filter(is_active=True)
+            .filter(Q(is_superuser=True) | Q(groups__name='Administrador'))
+            .distinct())
+
+
+def _permisos_sistema():
+    return Permission.objects.filter(content_type__app_label='gestion',
+                                     content_type__model='permisosistema',
+                                     codename__in=PERMISOS_SISTEMA)
+
+
+def _datos_usuario(post):
+    """Lee el formulario de usuario; los permisos solo pueden ser los de PermisoSistema."""
+    return {
+        'username': (post.get('username') or '').strip(),
+        'first_name': (post.get('first_name') or '').strip(),
+        'last_name': (post.get('last_name') or '').strip(),
+        'rol': 'admin' if post.get('rol') == 'admin' else 'cajero',
+        'activo': post.get('activo') == 'on',
+        'permisos': [p for p in post.getlist('permisos') if p in PERMISOS_SISTEMA],
+    }
+
+
+def _datos_de(usuario):
+    return {
+        'username': usuario.username,
+        'first_name': usuario.first_name,
+        'last_name': usuario.last_name,
+        'rol': 'admin' if _rol_admin(usuario) else 'cajero',
+        'activo': usuario.is_active,
+        'permisos': list(usuario.user_permissions
+                         .filter(content_type__model='permisosistema')
+                         .values_list('codename', flat=True)),
+    }
+
+
+def _errores_usuario(datos, usuario, request):
+    """Valida nombre de usuario y que no se pierda el último administrador."""
+    errores = []
+    if not datos['first_name']:
+        # Es el nombre que sale en "Atendió" del ticket
+        errores.append('El nombre es obligatorio: es el que aparece en los tickets.')
+    if not datos['username']:
+        errores.append('El nombre de usuario es obligatorio.')
+    else:
+        try:
+            User.username_validator(datos['username'])
+        except ValidationError:
+            errores.append('El usuario solo puede tener letras, números y @ . + - _ (sin espacios).')
+        repetido = User.objects.filter(username__iexact=datos['username'])
+        if usuario.pk:
+            repetido = repetido.exclude(pk=usuario.pk)
+        if repetido.exists():
+            errores.append(f'Ya existe un usuario "{datos["username"]}".')
+
+    if usuario.pk:
+        sigue_admin = (usuario.is_superuser or datos['rol'] == 'admin') and datos['activo']
+        if usuario.pk == request.user.pk and not sigue_admin:
+            errores.append('No puedes quitarte el rol de administrador ni desactivar tu propia cuenta.')
+        elif (_rol_admin(usuario) and usuario.is_active and not sigue_admin
+              and not _admins_activos().exclude(pk=usuario.pk).exists()):
+            errores.append('Debe quedar al menos un administrador activo.')
+    return errores
+
+
+def _guardar_usuario(usuario, datos):
+    usuario.username = datos['username']
+    usuario.first_name = datos['first_name']
+    usuario.last_name = datos['last_name']
+    usuario.is_active = datos['activo']
+    usuario.save()
+    grupo_admin, _ = Group.objects.get_or_create(name='Administrador')
+    if datos['rol'] == 'admin':
+        usuario.groups.add(grupo_admin)
+    else:
+        usuario.groups.remove(grupo_admin)
+    usuario.user_permissions.set(_permisos_sistema().filter(codename__in=datos['permisos']))
+
+
+def _contrasena_nueva(post, usuario):
+    """La que escribió el admin (validada con las reglas de Django) o una generada."""
+    contrasena = (post.get('password') or '').strip()
+    if not contrasena:
+        return _generar_contrasena()
+    validate_password(contrasena, user=usuario)  # lanza ValidationError
+    return contrasena
+
+
+def _contexto_form_usuario(accion, datos, usuario=None):
+    return {
+        'accion': accion,
+        'usuario': usuario,
+        'datos': datos,
+        'permisos_opciones': [
+            (codigo, etiqueta, codigo in datos['permisos'])
+            for codigo, etiqueta in PermisoSistema._meta.permissions
+        ],
+    }
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def lista_usuarios(request):
+    query = request.GET.get('q', '')
+    usuarios = User.objects.prefetch_related('groups', 'user_permissions').order_by('-is_active', 'username')
+    if query:
+        usuarios = usuarios.filter(
+            Q(username__icontains=query) |
+            Q(first_name__icontains=query) |
+            Q(last_name__icontains=query)
+        )
+    etiquetas = dict(PermisoSistema._meta.permissions)
+    usuarios = list(usuarios)
+    for u in usuarios:
+        u.rol_admin = _rol_admin(u)
+        u.permisos_extra = [etiquetas[p.codename] for p in u.user_permissions.all() if p.codename in etiquetas]
+    return render(request, 'gestion/usuarios_list.html', {'usuarios': usuarios, 'query': query})
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def crear_usuario(request):
+    if request.method == 'POST':
+        datos = _datos_usuario(request.POST)
+        usuario = User(username=datos['username'], first_name=datos['first_name'], last_name=datos['last_name'])
+        errores = _errores_usuario(datos, usuario, request)
+        if not errores:
+            try:
+                contrasena = _contrasena_nueva(request.POST, usuario)
+            except ValidationError as e:
+                errores.extend(e.messages)
+        if errores:
+            for error in errores:
+                messages.error(request, error)
+            return render(request, 'gestion/usuario_form.html', _contexto_form_usuario('Crear', datos))
+
+        with transaction.atomic():
+            usuario.set_password(contrasena)
+            _guardar_usuario(usuario, datos)
+        # La contraseña se muestra una sola vez y no se guarda en texto plano
+        return render(request, 'gestion/usuario_contrasena.html', {
+            'usuario': usuario, 'contrasena': contrasena, 'nuevo': True,
+        })
+
+    datos = {'username': '', 'first_name': '', 'last_name': '', 'rol': 'cajero', 'activo': True, 'permisos': []}
+    return render(request, 'gestion/usuario_form.html', _contexto_form_usuario('Crear', datos))
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def editar_usuario(request, pk):
+    usuario = get_object_or_404(User, pk=pk)
+    if request.method == 'POST':
+        datos = _datos_usuario(request.POST)
+        errores = _errores_usuario(datos, usuario, request)
+        if errores:
+            for error in errores:
+                messages.error(request, error)
+            return render(request, 'gestion/usuario_form.html', _contexto_form_usuario('Editar', datos, usuario))
+        with transaction.atomic():
+            _guardar_usuario(usuario, datos)
+        messages.success(request, f'Usuario "{usuario.username}" actualizado correctamente.')
+        return redirect('lista_usuarios')
+    return render(request, 'gestion/usuario_form.html', _contexto_form_usuario('Editar', _datos_de(usuario), usuario))
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def restablecer_contrasena(request, pk):
+    usuario = get_object_or_404(User, pk=pk)
+    if request.method != 'POST':
+        return redirect('editar_usuario', pk=pk)
+    try:
+        contrasena = _contrasena_nueva(request.POST, usuario)
+    except ValidationError as e:
+        for error in e.messages:
+            messages.error(request, error)
+        return redirect('editar_usuario', pk=pk)
+    usuario.set_password(contrasena)
+    usuario.save(update_fields=['password'])
+    return render(request, 'gestion/usuario_contrasena.html', {
+        'usuario': usuario, 'contrasena': contrasena, 'nuevo': False,
+    })
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def eliminar_usuario(request, pk):
+    usuario = get_object_or_404(User, pk=pk)
+    ventas_count = Ventas.objects.filter(atendio=usuario).count()
+    es_uno_mismo = usuario.pk == request.user.pk
+    ultimo_admin = (es_admin(usuario) and usuario.is_active
+                    and not _admins_activos().exclude(pk=usuario.pk).exists())
+
+    if request.method == 'POST':
+        if es_uno_mismo:
+            messages.error(request, 'No puedes eliminar tu propia cuenta.')
+        elif ultimo_admin:
+            messages.error(request, 'Debe quedar al menos un administrador activo.')
+        else:
+            nombre = usuario.username
+            usuario.delete()
+            messages.success(request, f'Usuario "{nombre}" eliminado.')
+        return redirect('lista_usuarios')
+
+    return render(request, 'gestion/usuario_confirm_delete.html', {
+        'usuario': usuario,
+        'ventas_count': ventas_count,
+        'bloqueado': es_uno_mismo or ultimo_admin,
+        'es_uno_mismo': es_uno_mismo,
     })

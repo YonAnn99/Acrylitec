@@ -65,7 +65,7 @@
                     </div>
                 </td>
                 <td style="text-align: right;">
-                    {% if es_admin %}
+                    {% if puede.eliminar_materiales %}
                     <a href="{% url 'eliminar_material' material.id_material %}" class="btn btn-sm btn-outline-danger">
                         <i class="bi bi-trash3"></i> Eliminar
                     </a>

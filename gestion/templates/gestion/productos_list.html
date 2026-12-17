@@ -67,10 +67,10 @@
                 <span class="text-muted" style="font-size: 0.75rem;">precio calculado</span>
                 {% endif %}
             </div>
-            {% if es_admin %}
+            {% if puede.editar_productos or puede.eliminar_productos %}
             <div class="product-actions">
-                <a href="{% url 'editar_producto' prod.id_producto %}" class="btn btn-sm"><i class="bi bi-pencil"></i> Editar</a>
-                <a href="{% url 'eliminar_producto' prod.id_producto %}" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i> Eliminar</a>
+                {% if puede.editar_productos %}<a href="{% url 'editar_producto' prod.id_producto %}" class="btn btn-sm"><i class="bi bi-pencil"></i> Editar</a>{% endif %}
+                {% if puede.eliminar_productos %}<a href="{% url 'eliminar_producto' prod.id_producto %}" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i> Eliminar</a>{% endif %}
             </div>
             {% endif %}
         </div>
