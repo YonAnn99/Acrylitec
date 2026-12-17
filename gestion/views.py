@@ -7,7 +7,9 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
+from django.views.static import serve
+from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
@@ -81,6 +83,18 @@ def _validar_imagen(archivo):
         raise ValueError(f"La imagen no puede superar {TAMANO_MAXIMO_MB} MB.")
     
     return ext
+
+# ── Media (fotos de productos) ──────────────────────────────
+def servir_media(request, path):
+    """Sirve una foto desde el volume (MEDIA_ROOT) o, si no está, desde media/ del repo."""
+    carpetas = [str(settings.MEDIA_ROOT), str(settings.BASE_DIR / 'media')]
+    for carpeta in dict.fromkeys(carpetas):  # sin repetir si son la misma
+        try:
+            return serve(request, path, document_root=carpeta)
+        except Http404:
+            continue
+    raise Http404('Foto no encontrada')
+
 
 # ── Helpers de rol ──────────────────────────────────────────
 def es_admin(user):

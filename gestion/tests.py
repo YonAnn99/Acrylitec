@@ -117,3 +117,25 @@ class ListaVentasTests(TestCase):
         Ventas.objects.filter(pk=venta.pk).update(fecha_venta='2020-01-01')
         self.client.get(reverse('lista_ventas'))
         self.assertTrue(Ventas.objects.filter(pk=venta.pk).exists())
+
+
+class MediaTests(TestCase):
+    def test_busca_en_volume_y_luego_en_repo(self):
+        import os
+        import tempfile
+        from django.conf import settings
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as volume:
+            os.makedirs(os.path.join(volume, 'productos'))
+            with open(os.path.join(volume, 'productos', 'nueva.jpg'), 'wb') as f:
+                f.write(b'\xff\xd8foto')
+            en_repo = next(n for n in os.listdir(settings.BASE_DIR / 'media' / 'productos')
+                           if n.endswith('.jpg'))
+            with override_settings(MEDIA_ROOT=volume):
+                for url, esperado in [('/media/productos/nueva.jpg', 200),
+                                      (f'/media/productos/{en_repo}', 200),
+                                      ('/media/productos/no-existe.jpg', 404)]:
+                    resp = self.client.get(url)
+                    self.assertEqual(resp.status_code, esperado, url)
+                    resp.close()  # en Windows el archivo queda abierto si no se cierra

@@ -36,7 +36,7 @@ Sistema web interno de un taller de acrílico y corte láser: clientes, producto
 - `DEBUG` se apaga si existe `RAILWAY_ENVIRONMENT_NAME`; se puede forzar con `DJANGO_DEBUG`.
 - `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` incluyen `acrylitec.up.railway.app`.
 - `TIME_ZONE='America/Mexico_City'`; usa `timezone.localdate()`, no `datetime.date.today()`.
-- `MEDIA_ROOT` se puede cambiar con la variable `MEDIA_ROOT`. `/media/` se sirve siempre con `django.views.static.serve` (`gestion/urls.py`). En Railway hace falta un **volume** para que las fotos no se borren en cada deploy.
+- Fotos: `MEDIA_ROOT` sale de la variable `MEDIA_ROOT` (en Railway `/data/media`, dentro del volume montado en `/data`). `/media/` lo sirve `servir_media` en `views.py`: busca primero en `MEDIA_ROOT` y luego en `media/` del repositorio, donde quedaron las fotos subidas antes del volume.
 - Context processor `gestion.context_processors.rol` → `es_admin` en todas las plantillas. Úsalo en lugar de revisar grupos en la plantilla.
 
 ## Modelos (`gestion/models.py`)

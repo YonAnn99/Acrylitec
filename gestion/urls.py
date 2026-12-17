@@ -1,6 +1,5 @@
 from django.urls import path, re_path
 from django.conf import settings
-from django.views.static import serve
 from . import views
 
 urlpatterns = [
@@ -54,7 +53,8 @@ urlpatterns = [
 
 # ── Media (fotos de productos) ──────────────────────────────
 # Se sirven también en producción (antes solo con DEBUG y en Railway no se veían).
-# Es un sistema interno con pocas fotos; requiere un volume en MEDIA_ROOT.
+# Busca primero en MEDIA_ROOT (volume de Railway) y luego en la carpeta media/
+# del repositorio, donde están las fotos subidas antes de tener volume.
 urlpatterns += [
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    re_path(r'^media/(?P<path>.*)$', views.servir_media, name='servir_media'),
 ]
