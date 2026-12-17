@@ -140,6 +140,8 @@
                     <span class="badge tag-en_produccion">En producción</span>
                     {% elif v.estatus == 'pagada' %}
                     <span class="badge tag-pagada">Pagada</span>
+                    {% elif v.estatus == 'terminado' %}
+                    <span class="badge tag-terminado">Terminado</span>
                     {% endif %}
                     <span class="order-due">{{ v.fecha_entrega|default:"Sin fecha" }}</span>
                 </span>

@@ -1,0 +1,193 @@
+{% extends 'gestion/base.html' %}
+
+{% block title %}Configuración del ticket — Acrylitec{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <span class="page-eyebrow">Ajustes / Configuración</span>
+        <h1 class="page-title">Configuración</h1>
+        <p class="page-subtitle">Lo que se guarda aquí aplica a todos los tickets: el térmico, la hoja impresa y la imagen de WhatsApp.</p>
+    </div>
+</header>
+
+{% include 'gestion/_tabs_configuracion.html' %}
+
+<div class="pos-layout">
+    <form method="POST" class="pos-main" style="flex-basis: 560px;">
+        {% csrf_token %}
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-shop" style="color: var(--clr-text-muted);"></i>Datos del negocio</span>
+                <span class="card-hint">vacío = no aparece</span>
+            </div>
+            <div class="card-body config-grid">
+                {% for nombre, etiqueta, valor, ejemplo, maximo in campos_negocio %}
+                <div{% if nombre == 'direccion' %} class="config-ancho"{% endif %}>
+                    <label class="form-label" for="tk_{{ nombre }}">{{ etiqueta }}</label>
+                    <input type="text" class="form-control" id="tk_{{ nombre }}" name="{{ nombre }}" value="{{ valor }}"
+                           placeholder="{{ ejemplo }}" maxlength="{{ maximo }}"{% if nombre == 'nombre_negocio' %} required{% endif %}>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-chat-square-text" style="color: var(--clr-text-muted);"></i>Textos</span>
+            </div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
+                {% for nombre, etiqueta, valor, ejemplo, maximo in campos_texto %}
+                <div>
+                    <label class="form-label" for="tk_{{ nombre }}">{{ etiqueta }}</label>
+                    <input type="text" class="form-control" id="tk_{{ nombre }}" name="{{ nombre }}" value="{{ valor }}"
+                           placeholder="{{ ejemplo }}" maxlength="{{ maximo }}">
+                </div>
+                {% endfor %}
+                <div>
+                    <label class="form-label" for="tk_politicas">Políticas o avisos al final</label>
+                    <textarea class="form-control" id="tk_politicas" name="politicas" rows="4" maxlength="1000"
+                              placeholder="Ej. No hay devoluciones en trabajos personalizados.&#10;Pedidos con 50 % de anticipo.">{{ cfg.politicas }}</textarea>
+                    <span class="form-text">Cada renglón sale como un párrafo aparte.</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-qr-code" style="color: var(--clr-text-muted);"></i>Código QR</span>
+                <span class="card-hint">va al final del ticket</span>
+            </div>
+            <div class="card-body config-grid">
+                <div class="config-ancho">
+                    <label class="form-label" for="tk_qr_tipo">¿Qué abre el código QR?</label>
+                    <select class="form-select" id="tk_qr_tipo" name="qr_tipo">
+                        {% for valor, etiqueta in qr_tipos %}
+                        <option value="{{ valor }}" {% if cfg.qr_tipo == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                        {% endfor %}
+                    </select>
+                    <span class="form-text" data-qr-ayuda="ninguno">El ticket sale sin código QR.</span>
+                    <span class="form-text" data-qr-ayuda="whatsapp">Abre un chat con el WhatsApp del negocio (o el teléfono, si no hay WhatsApp) con el folio ya escrito.</span>
+                    <span class="form-text" data-qr-ayuda="enlace">El mismo enlace en todos los tickets: página web, Instagram, Facebook, Google Maps, reseñas…</span>
+                    <span class="form-text" data-qr-ayuda="pedido">Cada ticket lleva un enlace secreto donde el cliente ve el estatus, la entrega y el saldo de su pedido, sin iniciar sesión. No muestra teléfono ni dirección.</span>
+                    <span class="form-text" data-qr-ayuda="estatus">El QR cambia según el estatus que tenga la venta al imprimir el ticket. Elige cuál lleva cada estatus:</span>
+                </div>
+                <div class="config-ancho qr-estatus" data-qr-campo="estatus">
+                    {% for estatus, nombre, valor in qr_estatus %}
+                    <div class="qr-estatus-fila">
+                        <label class="form-label" for="tk_qr_{{ estatus }}" style="margin: 0;">{{ nombre }}</label>
+                        <select class="form-select" id="tk_qr_{{ estatus }}" name="qr_{{ estatus }}" data-qr-por-estatus>
+                            {% for destino, etiqueta in qr_destinos %}
+                            <option value="{{ destino }}" {% if valor == destino %}selected{% endif %}>{{ etiqueta }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="config-ancho" data-qr-campo="enlace">
+                    <label class="form-label" for="tk_qr_enlace">Enlace</label>
+                    <input type="text" class="form-control" id="tk_qr_enlace" name="qr_enlace" value="{{ cfg.qr_enlace }}"
+                           maxlength="300" placeholder="www.instagram.com/acrylitec" autocapitalize="none" spellcheck="false">
+                </div>
+                {% for destino, etiqueta, valor in qr_textos_campos %}
+                <div class="config-ancho" data-qr-texto="{{ destino }}">
+                    <label class="form-label" for="tk_qr_texto_{{ destino }}">{{ etiqueta }}</label>
+                    <input type="text" class="form-control" id="tk_qr_texto_{{ destino }}" name="qr_texto_{{ destino }}" value="{{ valor }}" maxlength="120">
+                </div>
+                {% endfor %}
+                <span class="form-text config-ancho" data-qr-texto-nota>Texto vacío = se usa el sugerido.</span>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-ui-checks" style="color: var(--clr-text-muted);"></i>Qué se muestra</span>
+                <span class="card-hint">m² y minutos de láser nunca se muestran</span>
+            </div>
+            <div class="card-body config-grid">
+                {% for nombre, etiqueta, valor in interruptores %}
+                <div class="form-check form-switch" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="tk_{{ nombre }}" name="{{ nombre }}" {% if valor %}checked{% endif %}>
+                    <label class="form-check-label" for="tk_{{ nombre }}">{{ etiqueta }}</label>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <div style="display: flex; gap: 8px; justify-content: flex-end;">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar cambios</button>
+        </div>
+    </form>
+
+    <aside class="pos-aside">
+        <section class="card config-preview">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-eye" style="color: var(--clr-text-muted);"></i>Vista previa</span>
+                <span style="display: flex; gap: 6px;">
+                    <button type="button" class="chip active" data-preview-ancho="80">80 mm</button>
+                    <button type="button" class="chip" data-preview-ancho="58">58 mm</button>
+                </span>
+            </div>
+            <div class="preview-estatus" data-qr-preview hidden>
+                <label class="form-label" for="previewEstatus" style="margin: 0;">Estatus de ejemplo</label>
+                <select class="form-select" id="previewEstatus">
+                    {% for estatus, nombre, valor in qr_estatus %}
+                    <option value="{{ estatus }}" {% if estatus == 'en_produccion' %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="card-body" style="padding: 0;">
+                <iframe id="ticketPreview" title="Vista previa del ticket"
+                        src="{% url 'ticket_muestra' %}?vista_previa=1&amp;ancho=80"></iframe>
+            </div>
+            <span class="form-text" style="padding: 0 16px 14px;">Venta de ejemplo. Se actualiza al guardar.</span>
+        </section>
+    </aside>
+</div>
+
+{{ qr_textos|json_script:"qr-textos" }}
+<script>
+(function () {
+    const marco = document.getElementById('ticketPreview');
+    const botones = document.querySelectorAll('[data-preview-ancho]');
+    const URL_MUESTRA = "{% url 'ticket_muestra' %}";
+    const estatusPreview = document.getElementById('previewEstatus');
+    let anchoPreview = '80';
+    function mostrar(ancho) {
+        anchoPreview = ancho || anchoPreview;
+        botones.forEach(b => b.classList.toggle('active', b.dataset.previewAncho === anchoPreview));
+        marco.src = `${URL_MUESTRA}?vista_previa=1&ancho=${anchoPreview}&estatus=${estatusPreview.value}`;
+    }
+    botones.forEach(b => b.addEventListener('click', () => mostrar(b.dataset.previewAncho)));
+    estatusPreview.addEventListener('change', () => mostrar());
+    // Ajustar la altura del marco al ticket
+    marco.addEventListener('load', () => {
+        try { marco.style.height = (marco.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) {}
+    });
+    if (window.AcryImpresora && AcryImpresora.config().ancho === 58) mostrar('58');
+
+    // Código QR: mostrar solo los campos que aplican al tipo elegido
+    const tipoQr = document.getElementById('tk_qr_tipo');
+    const porEstatus = document.querySelectorAll('[data-qr-por-estatus]');
+    const SUGERIDOS = JSON.parse(document.getElementById('qr-textos').textContent);
+    function pintarQr() {
+        const tipo = tipoQr.value;
+        // Destinos que se usan: el tipo único o los elegidos por estatus
+        const usados = new Set(tipo === 'estatus' ? Array.from(porEstatus, s => s.value) : [tipo]);
+        document.querySelectorAll('[data-qr-ayuda]').forEach(el => { el.hidden = el.dataset.qrAyuda !== tipo; });
+        document.querySelector('[data-qr-campo="estatus"]').hidden = tipo !== 'estatus';
+        document.querySelector('[data-qr-campo="enlace"]').hidden = !usados.has('enlace');
+        document.querySelectorAll('[data-qr-texto]').forEach(el => {
+            el.hidden = !usados.has(el.dataset.qrTexto);
+            el.querySelector('input').placeholder = SUGERIDOS[el.dataset.qrTexto] || '';
+        });
+        document.querySelector('[data-qr-texto-nota]').hidden = !['whatsapp', 'pedido', 'enlace'].some(d => usados.has(d));
+        document.querySelector('[data-qr-preview]').hidden = tipo !== 'estatus';
+    }
+    tipoQr.addEventListener('change', pintarQr);
+    porEstatus.forEach(s => s.addEventListener('change', pintarQr));
+    pintarQr();
+})();
+</script>
+{% endblock %}

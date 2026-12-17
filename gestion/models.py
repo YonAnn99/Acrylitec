@@ -136,9 +136,9 @@ class TabuladorCostos(models.Model):
 class Ventas(models.Model):
     ESTATUS_CHOICES = [
         ('cotizacion', 'Cotización'),
-        ('pendiente', 'Pendiente'),
         ('en_produccion', 'En producción'),
         ('pagada', 'Pagada'),
+        ('terminado', 'Terminado'),
         ('entregada', 'Entregada'),
     ]
 
@@ -148,7 +148,7 @@ class Ventas(models.Model):
     monto_abonado = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Anticipo/Abono")
     descuento_porcentaje = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
     incluye_iva = models.BooleanField(default=False)
-    estatus = models.CharField(max_length=20, choices=ESTATUS_CHOICES, default='pendiente')
+    estatus = models.CharField(max_length=20, choices=ESTATUS_CHOICES, default='cotizacion')
     fecha_entrega = models.DateField(blank=True, null=True)
     fecha_venta = models.DateField(auto_now_add=True, null=True)
 
@@ -162,6 +162,8 @@ class Ventas(models.Model):
     atendio = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='ventas_atendidas', verbose_name="Atendió")
     forma_pago = models.CharField(max_length=20, choices=FORMA_PAGO_CHOICES, blank=True, default='', verbose_name="Forma de pago")
+    # Código secreto para la página pública del pedido (QR del ticket); se genera al usarse
+    token_publico = models.CharField(max_length=32, blank=True, default='', db_index=True)
 
     def __str__(self):
         cliente = self.id_cliente.nombre if self.id_cliente else "Público"
@@ -254,3 +256,77 @@ class PermisoSistema(models.Model):
             ('eliminar_clientes', 'Eliminar clientes'),
             ('eliminar_materiales', 'Eliminar materiales'),
         ]
+
+
+# ── Configuración del ticket ──
+class ConfiguracionTicket(models.Model):
+    """
+    Singleton (siempre 1 registro): qué datos y textos lleva el ticket.
+    Aplica al ticket térmico y al del detalle de la venta (hoja y WhatsApp).
+    Los m² y los minutos de láser nunca se muestran: son datos internos.
+    """
+    # Datos del negocio
+    nombre_negocio = models.CharField(max_length=80, default='Acrylitec')
+    lema = models.CharField(max_length=120, blank=True, default='Corte y grabado láser')
+    direccion = models.CharField(max_length=200, blank=True, default='')
+    telefono = models.CharField(max_length=40, blank=True, default='')
+    whatsapp = models.CharField(max_length=40, blank=True, default='')
+    correo = models.CharField(max_length=120, blank=True, default='')
+    rfc = models.CharField(max_length=20, blank=True, default='')
+    sitio_web = models.CharField(max_length=120, blank=True, default='')
+    redes = models.CharField(max_length=160, blank=True, default='')
+
+    # Textos
+    encabezado_extra = models.CharField(max_length=200, blank=True, default='')
+    mensaje_final = models.CharField(max_length=200, blank=True, default='¡Gracias por su preferencia!')
+    politicas = models.TextField(max_length=1000, blank=True, default='')
+
+    # Código QR al final del ticket
+    QR_DESTINOS = [
+        ('ninguno', 'Sin código QR'),
+        ('whatsapp', 'WhatsApp del negocio'),
+        ('pedido', 'Estado del pedido'),
+        ('enlace', 'Enlace que yo elija'),
+    ]
+    QR_TIPOS = QR_DESTINOS + [('estatus', 'Según el estatus de la venta')]
+    qr_tipo = models.CharField(max_length=10, choices=QR_TIPOS, default='ninguno')
+    # Con qr_tipo = 'estatus': qué QR lleva el ticket en cada estatus de la venta
+    qr_cotizacion = models.CharField(max_length=10, choices=QR_DESTINOS, default='whatsapp')
+    qr_en_produccion = models.CharField(max_length=10, choices=QR_DESTINOS, default='pedido')
+    qr_pagada = models.CharField(max_length=10, choices=QR_DESTINOS, default='pedido')
+    qr_terminado = models.CharField(max_length=10, choices=QR_DESTINOS, default='pedido')
+    qr_entregada = models.CharField(max_length=10, choices=QR_DESTINOS, default='enlace')
+    qr_enlace = models.CharField(max_length=300, blank=True, default='')
+    # Texto debajo del QR, uno por destino (vacío = texto sugerido)
+    qr_texto_whatsapp = models.CharField(max_length=120, blank=True, default='')
+    qr_texto_pedido = models.CharField(max_length=120, blank=True, default='')
+    qr_texto_enlace = models.CharField(max_length=120, blank=True, default='')
+
+    # Qué se muestra
+    mostrar_logo = models.BooleanField(default=True)
+    mostrar_cliente = models.BooleanField(default=True)
+    mostrar_tel_cliente = models.BooleanField(default=True)
+    mostrar_atendio = models.BooleanField(default=True)
+    mostrar_estatus = models.BooleanField(default=True)
+    mostrar_entrega = models.BooleanField(default=True)
+    mostrar_detalle_producto = models.BooleanField(default=True)
+    mostrar_medidas = models.BooleanField(default=True)
+    mostrar_espesor = models.BooleanField(default=True)
+    mostrar_precio_unitario = models.BooleanField(default=True)
+    mostrar_abono_saldo = models.BooleanField(default=True)
+    mostrar_forma_pago = models.BooleanField(default=True)
+
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'configuracion_ticket'
+        verbose_name = 'Configuración del ticket'
+        verbose_name_plural = 'Configuración del ticket'
+
+    def __str__(self):
+        return f'Ticket de {self.nombre_negocio}'
+
+    @classmethod
+    def get_config(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj

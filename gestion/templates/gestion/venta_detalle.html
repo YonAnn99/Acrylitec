@@ -9,9 +9,9 @@
         <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
             <h1 class="page-title">VTA-{{ venta.id_venta|stringformat:"04d" }}</h1>
             {% if venta.estatus == 'cotizacion' %}<span class="badge tag-cotizacion">Cotización</span>
-            {% elif venta.estatus == 'pendiente' %}<span class="badge tag-pendiente">Pendiente</span>
             {% elif venta.estatus == 'en_produccion' %}<span class="badge tag-en_produccion">En producción</span>
             {% elif venta.estatus == 'pagada' %}<span class="badge tag-pagada">Pagada</span>
+            {% elif venta.estatus == 'terminado' %}<span class="badge tag-terminado">Terminado</span>
             {% elif venta.estatus == 'entregada' %}<span class="badge tag-entregada">Entregada</span>
             {% endif %}
         </div>
@@ -22,6 +22,9 @@
         <a href="{% url 'editar_venta' venta.id_venta %}" class="btn"><i class="bi bi-pencil"></i> Editar venta</a>
         {% endif %}
         <button onclick="imprimirTicket()" class="btn" type="button">
+            <i class="bi bi-file-earmark-text"></i> Imprimir hoja
+        </button>
+        <button onclick="imprimirTicketTermico()" class="btn" type="button">
             <i class="bi bi-printer"></i> Imprimir ticket
         </button>
         <button onclick="compartirWhatsAppImagen()" class="btn btn-primary" id="btn-whatsapp" type="button">
@@ -57,10 +60,11 @@
             <!-- Encabezado -->
             <div style="display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
                 <div style="display: flex; align-items: center; gap: 12px;">
-                    <img src="{% static 'gestion/img/logo_acrylitec.png' %}" alt="Acrylitec" style="height: 44px; width: auto;">
+                    {% if cfg.mostrar_logo %}<img src="{% static 'gestion/img/logo_acrylitec.png' %}" alt="{{ cfg.nombre_negocio }}" style="height: 44px; width: auto;">{% endif %}
                     <div style="display: flex; flex-direction: column; gap: 2px;">
-                        <span style="font-family: var(--font-serif); font-size: 1.375rem; line-height: 1;">Acrylitec</span>
-                        <span class="ticket-muted" style="font-size: 0.75rem;">Corte y grabado láser</span>
+                        <span style="font-family: var(--font-serif); font-size: 1.375rem; line-height: 1;">{{ cfg.nombre_negocio }}</span>
+                        {% if cfg.lema %}<span class="ticket-muted" style="font-size: 0.75rem;">{{ cfg.lema }}</span>{% endif %}
+                        {% for linea in t.negocio %}<span class="ticket-muted" style="font-size: 0.6875rem;">{{ linea }}</span>{% endfor %}
                     </div>
                 </div>
                 <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
@@ -71,36 +75,42 @@
 
             <!-- Datos generales -->
             <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px;">
+                {% if cfg.mostrar_cliente %}
                 <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
                     <dt class="ticket-label">Cliente</dt>
                     <dd style="margin: 0; font-weight: 600;">{{ venta.cliente_nombre }}</dd>
                     {% if venta.id_cotizacion_id and venta.id_cotizacion.id_cliente %}
-                    {% if venta.id_cotizacion.id_cliente.telefono %}<dd class="text-num ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cotizacion.id_cliente.telefono }}</dd>{% endif %}
+                    {% if venta.id_cotizacion.id_cliente.telefono and cfg.mostrar_tel_cliente %}<dd class="text-num ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cotizacion.id_cliente.telefono }}</dd>{% endif %}
                     {% if venta.id_cotizacion.id_cliente.direccion %}<dd class="ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cotizacion.id_cliente.direccion }}</dd>{% endif %}
                     {% elif venta.id_cliente_id %}
-                    {% if venta.id_cliente.telefono %}<dd class="text-num ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cliente.telefono }}</dd>{% endif %}
+                    {% if venta.id_cliente.telefono and cfg.mostrar_tel_cliente %}<dd class="text-num ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cliente.telefono }}</dd>{% endif %}
                     {% if venta.id_cliente.direccion %}<dd class="ticket-muted" style="margin: 0; font-size: 0.8125rem;">{{ venta.id_cliente.direccion }}</dd>{% endif %}
                     {% endif %}
                 </div>
+                {% endif %}
+                {% if cfg.mostrar_estatus %}
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <dt class="ticket-label">Estatus</dt>
                     <dd style="margin: 0; font-weight: 600;">{{ venta.get_estatus_display }}</dd>
                 </div>
+                {% endif %}
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <dt class="ticket-label">Fecha de venta</dt>
                     <dd class="text-num" style="margin: 0;">{% if venta.creado_en %}{{ venta.creado_en|date:"d/m/Y · g:i a" }}{% else %}{{ venta.fecha_venta|date:"d/m/Y"|default:"—" }}{% endif %}</dd>
                 </div>
+                {% if cfg.mostrar_entrega %}
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <dt class="ticket-label">Entrega</dt>
                     <dd class="text-num" style="margin: 0;">{{ venta.fecha_entrega|date:"d/m/Y"|default:"Por definir" }}</dd>
                 </div>
-                {% if venta.atendio %}
+                {% endif %}
+                {% if venta.atendio and cfg.mostrar_atendio %}
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <dt class="ticket-label">Atendió</dt>
                     <dd style="margin: 0; font-weight: 600;">{{ venta.atendio.get_full_name|default:venta.atendio.username }}</dd>
                 </div>
                 {% endif %}
-                {% if venta.forma_pago %}
+                {% if venta.forma_pago and cfg.mostrar_forma_pago %}
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <dt class="ticket-label">Forma de pago</dt>
                     <dd style="margin: 0; font-weight: 600;">{{ venta.get_forma_pago_display }}</dd>
@@ -115,7 +125,7 @@
                         <tr style="background: #F7F6F3; text-align: left;">
                             <th scope="col" style="padding: 10px 14px; font-size: 0.75rem; font-weight: 500; color: #77716B;">Producto</th>
                             <th scope="col" style="padding: 10px 14px; font-size: 0.75rem; font-weight: 500; color: #77716B; text-align: right; white-space: nowrap;">Cant.</th>
-                            <th scope="col" style="padding: 10px 14px; font-size: 0.75rem; font-weight: 500; color: #77716B; text-align: right;">Precio</th>
+                            {% if cfg.mostrar_precio_unitario %}<th scope="col" style="padding: 10px 14px; font-size: 0.75rem; font-weight: 500; color: #77716B; text-align: right;">Precio</th>{% endif %}
                             <th scope="col" style="padding: 10px 14px; font-size: 0.75rem; font-weight: 500; color: #77716B; text-align: right;">Importe</th>
                         </tr>
                     </thead>
@@ -124,19 +134,20 @@
                         <tr style="border-top: 1px solid #F0EEEA; vertical-align: top;">
                             <td style="padding: 12px 14px;">
                                 <div style="font-weight: 600;">{{ l.nombre }}</div>
-                                {% if l.detalle %}<div class="ticket-muted" style="font-size: 0.75rem; margin-top: 2px;">{{ l.detalle }}</div>{% endif %}
-                                {% if l.medidas or l.espesor or l.minutos or l.material %}
+                                {% if l.detalle and cfg.mostrar_detalle_producto %}<div class="ticket-muted" style="font-size: 0.75rem; margin-top: 2px;">{{ l.detalle }}</div>{% endif %}
+                                {% if l.medidas and cfg.mostrar_medidas or l.espesor and cfg.mostrar_espesor or l.material %}
                                 <div class="text-num ticket-muted" style="font-size: 0.6875rem; margin-top: 3px;">
-                                    {% if l.medidas %}{{ l.medidas }}{% endif %}{% if l.area_m2 %} · {{ l.area_m2 }} m²{% endif %}{% if l.espesor %}{% if l.medidas %} · {% endif %}{{ l.espesor }} mm{% endif %}{% if l.minutos %}{% if l.medidas or l.espesor %} · {% endif %}{{ l.minutos }} min láser{% endif %}{% if l.material %}{% if l.medidas or l.espesor or l.minutos %} · {% endif %}{{ l.material }}{% endif %}
+                                    {# Sin m² ni minutos de láser: son datos internos #}
+                                    {% if l.medidas and cfg.mostrar_medidas %}{{ l.medidas }}{% endif %}{% if l.espesor and cfg.mostrar_espesor %}{% if l.medidas and cfg.mostrar_medidas %} · {% endif %}{{ l.espesor }} mm{% endif %}{% if l.material %}{% if l.medidas and cfg.mostrar_medidas or l.espesor and cfg.mostrar_espesor %} · {% endif %}{{ l.material }}{% endif %}
                                 </div>
                                 {% endif %}
                             </td>
                             <td class="text-num" style="padding: 12px 14px; text-align: right; white-space: nowrap;">{{ l.cantidad }} pza{{ l.cantidad|pluralize }}</td>
-                            <td class="text-num" style="padding: 12px 14px; text-align: right; white-space: nowrap;">${{ l.precio_unitario|floatformat:2 }}</td>
+                            {% if cfg.mostrar_precio_unitario %}<td class="text-num" style="padding: 12px 14px; text-align: right; white-space: nowrap;">${{ l.precio_unitario|floatformat:2 }}</td>{% endif %}
                             <td class="text-num" style="padding: 12px 14px; text-align: right; white-space: nowrap; font-weight: 500;">${{ l.importe|floatformat:2 }}</td>
                         </tr>
                         {% empty %}
-                        <tr><td colspan="4" class="ticket-muted" style="padding: 18px 14px; text-align: center;">Sin productos registrados.</td></tr>
+                        <tr><td colspan="{% if cfg.mostrar_precio_unitario %}4{% else %}3{% endif %}" class="ticket-muted" style="padding: 18px 14px; text-align: center;">Sin productos registrados.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -155,6 +166,7 @@
                     <dt style="font-weight: 600;">Total</dt>
                     <dd style="margin: 0; font-family: var(--font-serif); font-size: 1.875rem;">${{ venta.total_calculado|floatformat:2 }}</dd>
                 </div>
+                {% if cfg.mostrar_abono_saldo %}
                 <div style="display: flex; justify-content: space-between; margin-top: 6px;"><dt class="ticket-muted" style="font-weight: 400;">Abonado</dt><dd class="text-num" style="margin: 0;">${{ venta.monto_abonado|floatformat:2 }}</dd></div>
                 <div style="display: flex; justify-content: space-between;">
                     <dt style="font-weight: 600;">Saldo</dt>
@@ -164,9 +176,22 @@
                     <dd style="margin: 0; font-weight: 600; color: #2F5E33;">Pagado</dd>
                     {% endif %}
                 </div>
+                {% endif %}
             </dl>
 
-            <p class="ticket-muted" style="margin: 0; font-size: 0.75rem; text-align: center; border-top: 1px dashed #E8E6E1; padding-top: 16px;">Gracias por su preferencia · Acrylitec</p>
+            {% if cfg.mensaje_final or t.politicas %}
+            <div class="ticket-muted" style="margin: 0; font-size: 0.75rem; text-align: center; border-top: 1px dashed #E8E6E1; padding-top: 16px; display: flex; flex-direction: column; gap: 4px;">
+                {% if cfg.mensaje_final %}<p style="margin: 0;">{{ cfg.mensaje_final }}</p>{% endif %}
+                {% for p in t.politicas %}<p style="margin: 0; font-size: 0.6875rem;">{{ p }}</p>{% endfor %}
+            </div>
+            {% endif %}
+
+            {% if qr_img %}
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
+                <img src="{{ qr_img }}" alt="Código QR" style="width: 112px; height: 112px; image-rendering: pixelated;">
+                {% if t.qr_texto %}<span class="ticket-muted" style="font-size: 0.75rem;">{{ t.qr_texto }}</span>{% endif %}
+            </div>
+            {% endif %}
         </article>
     </div>
 
@@ -220,9 +245,9 @@
                         <label class="form-label" for="estatusVenta">Estatus</label>
                         <select name="estatus" id="estatusVenta" class="form-select">
                             <option value="cotizacion" {% if venta.estatus == 'cotizacion' %}selected{% endif %}>Cotización</option>
-                            <option value="pendiente" {% if venta.estatus == 'pendiente' %}selected{% endif %}>Pendiente</option>
                             <option value="en_produccion" {% if venta.estatus == 'en_produccion' %}selected{% endif %}>En producción</option>
                             <option value="pagada" {% if venta.estatus == 'pagada' %}selected{% endif %}>Pagada</option>
+                            <option value="terminado" {% if venta.estatus == 'terminado' %}selected{% endif %}>Terminado</option>
                             <option value="entregada" {% if venta.estatus == 'entregada' %}selected{% endif %}>Entregada</option>
                         </select>
                     </div>
@@ -252,6 +277,22 @@
 function imprimirTicket() {
     window.print();
 }
+
+// Ticket térmico: se imprime según Configuración → Impresora de este equipo
+const VENTA_ID = Number("{{ venta.id_venta }}");
+function imprimirTicketTermico() {
+    AcryImpresora.imprimirVenta(VENTA_ID);
+}
+
+// Recién cobrada en el punto de venta: imprimir solo si así está configurado
+(function () {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('imprimir') !== '1') return;
+    history.replaceState(null, '', window.location.pathname);
+    if (window.AcryImpresora && AcryImpresora.config().auto) {
+        AcryImpresora.imprimirVenta(VENTA_ID, { automatico: true });
+    }
+})();
 
 async function compartirWhatsAppImagen() {
     const btn = document.getElementById('btn-whatsapp');

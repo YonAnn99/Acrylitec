@@ -1,0 +1,6 @@
+{% with url_name=request.resolver_match.url_name %}
+<nav class="config-tabs" aria-label="Apartados de configuración">
+    <a class="chip {% if url_name == 'configuracion_impresora' %}active{% endif %}" href="{% url 'configuracion_impresora' %}" {% if url_name == 'configuracion_impresora' %}aria-current="page"{% endif %}><i class="bi bi-printer"></i> Impresora</a>
+    <a class="chip {% if url_name == 'configuracion_ticket' %}active{% endif %}" href="{% url 'configuracion_ticket' %}" {% if url_name == 'configuracion_ticket' %}aria-current="page"{% endif %}><i class="bi bi-receipt"></i> Ticket</a>
+</nav>
+{% endwith %}

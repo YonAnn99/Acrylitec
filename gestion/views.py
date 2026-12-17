@@ -1,15 +1,21 @@
 import os
+import re
 import secrets
 import uuid
 import datetime
 import json
 import logging
+from types import SimpleNamespace
+from urllib.parse import quote, urlparse
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import Http404, JsonResponse
 from django.views.static import serve
+from django.templatetags.static import static
+from django.views.decorators.cache import cache_control
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
@@ -20,14 +26,23 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateformat import format as formato_fecha
 
 from .models import (
     Materiales, Clientes, Cotizaciones, Productos,
-    TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta, PermisoSistema
+    TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta, PermisoSistema,
+    ConfiguracionTicket,
 )
 
 logger = logging.getLogger(__name__)
+
+
+# ── Estatus de las ventas ──
+ESTATUS_ORDEN = [clave for clave, _ in Ventas.ESTATUS_CHOICES]
+# Ventas que ya cuentan como cobradas (Terminado va después de Pagada)
+ESTATUS_COBRADO = ('pagada', 'terminado', 'entregada')
 
 
 def _decimal(valor, default='0'):
@@ -98,6 +113,47 @@ def servir_media(request, path):
         except Http404:
             continue
     raise Http404('Foto no encontrada')
+
+
+# ── App instalable (PWA) ────────────────────────────────────
+# Públicas a propósito: no muestran datos, y el navegador las pide sin sesión.
+def manifest(request):
+    iconos = [
+        {'src': static('gestion/img/pwa/icon-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'},
+        {'src': static('gestion/img/pwa/icon-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
+        {'src': static('gestion/img/pwa/icon-maskable-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
+    ]
+    datos = {
+        'name': 'Acrylitec — Gestión',
+        'short_name': 'Acrylitec',
+        'description': 'Ventas, pedidos e inventario del taller Acrylitec.',
+        'lang': 'es-MX',
+        'id': '/',
+        'start_url': '/',
+        'scope': '/',
+        'display': 'standalone',
+        'background_color': '#000000',  # pantalla de arranque, igual que el ícono
+        'theme_color': '#F7F6F3',
+        'icons': iconos,
+        'shortcuts': [
+            {'name': 'Nueva venta', 'url': '/pedidos/nuevo/', 'icons': iconos[:1]},
+            {'name': 'Ventas', 'url': '/ventas/', 'icons': iconos[:1]},
+        ],
+    }
+    return JsonResponse(datos, content_type='application/manifest+json',
+                        json_dumps_params={'ensure_ascii': False})
+
+
+@cache_control(no_cache=True)
+def service_worker(request):
+    # Servido desde la raíz para que controle todo el sitio
+    return render(request, 'gestion/sw.js', {
+        'iconos': [static(f'gestion/img/pwa/{n}') for n in ('icon-192.png', 'icon-512.png', 'favicon-32.png')],
+    }, content_type='application/javascript')
+
+
+def offline(request):
+    return render(request, 'gestion/offline.html')
 
 
 # ── Helpers de rol ──────────────────────────────────────────
@@ -608,7 +664,7 @@ def _guardar_pedido(request, data, venta=None):
     if not carrito:
         raise ValueError('El pedido no tiene artículos.')
 
-    estatus = data.get('estatus') or 'pendiente'
+    estatus = data.get('estatus') or 'cotizacion'
     if estatus not in dict(Ventas.ESTATUS_CHOICES):
         raise ValueError('Estatus no válido.')
 
@@ -847,7 +903,6 @@ def _desglose_venta(venta):
             'detalle': producto.detalle if producto else '',
             'material': material.descripcion if material else '',
             'medidas': f'{largo.normalize():f} × {ancho.normalize():f} cm' if largo > 0 and ancho > 0 else '',
-            'area_m2': format((largo * ancho / Decimal('10000')).quantize(Decimal('0.0001')).normalize(), 'f') if largo > 0 and ancho > 0 else '',
             'espesor': format(Decimal(espesor).normalize(), 'f') if espesor else '',
             'minutos': minutos or 0,
             'cantidad': cantidad,
@@ -885,7 +940,6 @@ def lista_ventas(request):
         'id_cliente',
     ).prefetch_related('detalles__id_producto').order_by('-fecha_venta', '-id_venta')
 
-    ESTATUS_COBRADO = ('pagada', 'entregada')
     total_ingresos = sum(
         _total_venta(v)
         for v in ventas
@@ -895,7 +949,7 @@ def lista_ventas(request):
     resumen = {
         'total_ventas':   ventas.count(),
         'total_ingresos': total_ingresos,
-        'pendientes':     ventas.filter(estatus='pendiente').count(),
+        'terminadas':     ventas.filter(estatus='terminado').count(),
         'en_produccion':  ventas.filter(estatus='en_produccion').count(),
         'entregadas':     ventas.filter(estatus='entregada').count(),
     }
@@ -909,35 +963,253 @@ def lista_ventas(request):
                   {'ventas': ventas, 'resumen': resumen})
 
 
-@login_required
-def detalle_venta(request, pk):
+def _venta_con_ticket(pk):
+    """Venta con lo que necesitan el detalle y el ticket térmico (híbrido POS + cotización)."""
     venta = get_object_or_404(
         Ventas.objects.select_related(
             'id_cotizacion__id_cliente',
             'id_cotizacion__id_producto',
             'id_cotizacion__id_material',
             'id_cliente',
+            'atendio',
         ).prefetch_related('detalles__id_producto', 'detalles__id_material'),
         pk=pk
     )
-    # Datos resueltos para el template (híbrido POS + cotización)
     venta.cliente_nombre  = _cliente_nombre(venta)
     venta.producto_nombre = _producto_nombre(venta)
     venta.total_calculado = _total_venta(venta)
 
-    # Teléfono del cliente (para WhatsApp)
+    # Teléfono del cliente (para WhatsApp y el ticket)
     if venta.id_cotizacion_id and venta.id_cotizacion.id_cliente:
         cliente_tel = venta.id_cotizacion.id_cliente.telefono or ''
     elif venta.id_cliente_id:
         cliente_tel = venta.id_cliente.telefono or ''
     else:
         cliente_tel = ''
+    return venta, cliente_tel
+
+
+def _dinero(valor):
+    return f'${Decimal(valor or 0):,.2f}'
+
+
+QR_TEXTO_PREDETERMINADO = {
+    'whatsapp': 'Escríbenos por WhatsApp',
+    'enlace': 'Escanéame',
+    'pedido': 'Consulta el estado de tu pedido',
+}
+
+
+def _whatsapp_negocio(cfg):
+    """Número para wa.me: solo dígitos; a 10 dígitos (México) se le antepone 52."""
+    digitos = re.sub(r'\D', '', cfg.whatsapp or cfg.telefono or '')
+    if len(digitos) == 10:
+        digitos = '52' + digitos
+    return digitos
+
+
+def _normalizar_enlace(texto):
+    """Agrega https:// si falta; devuelve '' si no es un enlace web válido."""
+    texto = (texto or '').strip()
+    if not texto:
+        return ''
+    if '://' not in texto:
+        texto = 'https://' + texto
+    partes = urlparse(texto)
+    if partes.scheme not in ('http', 'https') or '.' not in partes.netloc:
+        return ''
+    return texto
+
+
+def _token_venta(venta):
+    """Código secreto de la venta para su página pública; se crea la primera vez."""
+    if not venta.token_publico:
+        venta.token_publico = secrets.token_urlsafe(16)
+        Ventas.objects.filter(pk=venta.pk).update(token_publico=venta.token_publico)
+    return venta.token_publico
+
+
+QR_ESTATUS = Ventas.ESTATUS_CHOICES
+
+
+def _qr_tipo_para(venta, cfg):
+    """Qué QR lleva el ticket de esta venta: fijo o según su estatus."""
+    if cfg.qr_tipo == 'estatus':
+        return getattr(cfg, f'qr_{venta.estatus}', 'ninguno')
+    return cfg.qr_tipo
+
+
+def _qr_tipos_usados(cfg):
+    """Destinos de QR que realmente se usan con la configuración (para validar)."""
+    if cfg.qr_tipo == 'estatus':
+        return {getattr(cfg, f'qr_{e}') for e, _ in QR_ESTATUS}
+    return {cfg.qr_tipo}
+
+
+def _qr_url(request, venta, cfg, token=None):
+    """Lo que abre el QR del ticket, según Configuración → Ticket ('' = sin QR)."""
+    tipo = _qr_tipo_para(venta, cfg)
+    if tipo == 'whatsapp':
+        numero = _whatsapp_negocio(cfg)
+        if not numero:
+            return ''
+        texto = f'Hola, mi pedido es VTA-{venta.id_venta:04d}'
+        return f'https://wa.me/{numero}?text={quote(texto)}'
+    if tipo == 'enlace':
+        return _normalizar_enlace(cfg.qr_enlace)
+    if tipo == 'pedido':
+        token = token or _token_venta(venta)
+        return request.build_absolute_uri(reverse('pedido_publico', args=[token]))
+    return ''
+
+
+def _qr_texto(venta, cfg):
+    tipo = _qr_tipo_para(venta, cfg)
+    return getattr(cfg, f'qr_texto_{tipo}', '') or QR_TEXTO_PREDETERMINADO.get(tipo, '')
+
+
+def _qr_imagen(url):
+    """PNG del QR como data URI (sirve para pantalla, impresión y la imagen de WhatsApp)."""
+    if not url:
+        return ''
+    import segno
+    return segno.make(url, error='m').png_data_uri(scale=8, border=2)
+
+
+def _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, qr_url=''):
+    """
+    Ticket ya armado según ConfiguracionTicket. Lo usan la plantilla térmica
+    y el JSON de la impresión directa (Bluetooth/USB), para que salgan iguales.
+    Nunca incluye m² ni minutos de láser.
+    """
+    negocio = [
+        cfg.direccion,
+        f'Tel. {cfg.telefono}' if cfg.telefono else '',
+        f'WhatsApp {cfg.whatsapp}' if cfg.whatsapp else '',
+        cfg.correo,
+        f'RFC {cfg.rfc}' if cfg.rfc else '',
+        cfg.sitio_web,
+        cfg.redes,
+        cfg.encabezado_extra,
+    ]
+
+    if venta.creado_en:
+        fecha = formato_fecha(timezone.localtime(venta.creado_en), 'd/m/Y g:i a')
+    else:
+        fecha = formato_fecha(venta.fecha_venta, 'd/m/Y') if venta.fecha_venta else ''
+
+    campos = []
+    if cfg.mostrar_cliente:
+        campos.append(['Cliente', venta.cliente_nombre or 'Público en general'])
+    if cfg.mostrar_tel_cliente and cliente_tel:
+        campos.append(['Tel.', cliente_tel])
+    if cfg.mostrar_atendio and venta.atendio:
+        campos.append(['Atendió', venta.atendio.get_full_name() or venta.atendio.username])
+    if cfg.mostrar_estatus:
+        campos.append(['Estatus', venta.get_estatus_display()])
+    if cfg.mostrar_entrega:
+        campos.append(['Entrega', formato_fecha(venta.fecha_entrega, 'd/m/Y') if venta.fecha_entrega else 'Por definir'])
+
+    renglones = []
+    for l in lineas:
+        tec = []
+        if cfg.mostrar_medidas and l.get('medidas'):
+            tec.append(l['medidas'])
+        if cfg.mostrar_espesor and l.get('espesor'):
+            tec.append(f"{l['espesor']} mm")
+        cantidad = l['cantidad']
+        if cfg.mostrar_precio_unitario:
+            cant_precio = f"{cantidad} × {_dinero(l['precio_unitario'])}"
+        else:
+            cant_precio = f"{cantidad} pza{'s' if cantidad != 1 else ''}"
+        renglones.append({
+            'nombre': l['nombre'],
+            'detalle': (l.get('detalle') or '') if cfg.mostrar_detalle_producto else '',
+            'tec': ' · '.join(tec),
+            'cant_precio': cant_precio,
+            'importe': _dinero(l['importe']),
+        })
+
+    totales = [{'etq': 'Subtotal', 'valor': _dinero(resumen['subtotal'])}]
+    if resumen['descuento']:
+        totales.append({'etq': f"Descuento {resumen['descuento_pct']}%", 'valor': '-' + _dinero(resumen['descuento'])})
+    if resumen['iva']:
+        totales.append({'etq': 'IVA 16%', 'valor': '+' + _dinero(resumen['iva'])})
+    totales.append({'etq': 'TOTAL', 'valor': _dinero(venta.total_calculado), 'grande': True})
+    if cfg.mostrar_abono_saldo:
+        saldo = venta.saldo_restante
+        totales.append({'etq': 'Abonado', 'valor': _dinero(venta.monto_abonado), 'separado': True})
+        totales.append({'etq': 'Saldo', 'valor': _dinero(saldo) if saldo > 0 else 'PAGADO', 'fuerte': True})
+    if cfg.mostrar_forma_pago and venta.forma_pago:
+        totales.append({'etq': 'Forma de pago', 'valor': venta.get_forma_pago_display()})
+
+    return {
+        'logo_url': static('gestion/img/ticket-logo.png') if cfg.mostrar_logo else '',
+        'nombre': cfg.nombre_negocio,
+        'lema': cfg.lema,
+        'negocio': [x for x in negocio if x],
+        'folio': f'VTA-{venta.id_venta:04d}',
+        'fecha': fecha,
+        'campos': campos,
+        'renglones': renglones,
+        'totales': totales,
+        'mensaje_final': cfg.mensaje_final,
+        'politicas': [x.strip() for x in cfg.politicas.splitlines() if x.strip()],
+        'qr_url': qr_url,
+        'qr_texto': _qr_texto(venta, cfg) if qr_url else '',
+    }
+
+
+def _ancho_ticket(request):
+    return 58 if request.GET.get('ancho') == '58' else 80
+
+
+def _copias_ticket(request):
+    return min(max(_entero(request.GET.get('copias'), 1), 1), 3)
+
+
+def _render_ticket(request, datos, **extra):
+    return render(request, 'gestion/ticket_termico.html', {
+        't': datos,
+        'ancho': _ancho_ticket(request),
+        'copias': range(_copias_ticket(request)),
+        'imprimir': request.GET.get('sin_imprimir') != '1',
+        'barra': True,
+        'qr_img': _qr_imagen(datos.get('qr_url')),
+        **extra,
+    })
+
+
+@login_required
+@xframe_options_sameorigin  # se imprime desde un iframe oculto (impresión automática)
+def ticket_venta(request, pk):
+    """Ticket para impresora térmica de 80 o 58 mm (con el diálogo de impresión)."""
+    venta, cliente_tel = _venta_con_ticket(pk)
+    lineas, resumen = _desglose_venta(venta)
+    cfg = ConfiguracionTicket.get_config()
+    datos = _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, _qr_url(request, venta, cfg))
+    return _render_ticket(request, datos)
+
+
+@login_required
+def ticket_venta_json(request, pk):
+    """El mismo ticket en JSON, para imprimir directo por Bluetooth o USB (ESC/POS)."""
+    venta, cliente_tel = _venta_con_ticket(pk)
+    lineas, resumen = _desglose_venta(venta)
+    cfg = ConfiguracionTicket.get_config()
+    datos = _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, _qr_url(request, venta, cfg))
+    datos['qr_img'] = _qr_imagen(datos['qr_url'])  # por si la impresora no tiene QR nativo
+    return JsonResponse({'ok': True, 'ticket': datos})
+
+
+@login_required
+def detalle_venta(request, pk):
+    venta, cliente_tel = _venta_con_ticket(pk)
 
     # Stepper de progreso
-    orden = ['cotizacion','pendiente', 'en_produccion', 'pagada', 'entregada']
-    iconos = ['📝','⏳', '🔧', '💰', '✅']
-    labels = ['Cotización', 'Pendiente', 'En producción', 'Pagada', 'Entregada']
-    idx_actual = orden.index(venta.estatus) if venta.estatus in orden else 0
+    iconos = ['📝', '🔧', '💰', '📦', '✅']
+    labels = [nombre for _, nombre in Ventas.ESTATUS_CHOICES]
+    idx_actual = ESTATUS_ORDEN.index(venta.estatus) if venta.estatus in ESTATUS_ORDEN else 0
 
     class Etapa:
         def __init__(self, activo, linea):
@@ -950,6 +1222,8 @@ def detalle_venta(request, pk):
     ]
 
     lineas, resumen = _desglose_venta(venta)
+    cfg = ConfiguracionTicket.get_config()
+    datos_ticket = _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, _qr_url(request, venta, cfg))
 
     return render(request, 'gestion/venta_detalle.html', {
         'venta':        venta,
@@ -959,6 +1233,9 @@ def detalle_venta(request, pk):
         'resumen':      resumen,
         'whatsapp_url': '#',  # se reemplaza en JS con el mensaje dinámico
         'editable':     _venta_editable(venta),
+        'cfg':          cfg,
+        't':            datos_ticket,
+        'qr_img':       _qr_imagen(datos_ticket['qr_url']),
     })
 
 
@@ -967,7 +1244,7 @@ def actualizar_estatus_venta(request, pk):
     venta = get_object_or_404(Ventas, pk=pk)
     if request.method == 'POST':
         nuevo = request.POST.get('estatus')
-        if nuevo in ['cotizacion','pendiente','en_produccion', 'pagada', 'entregada']:
+        if nuevo in ESTATUS_ORDEN:
             venta.estatus = nuevo
         fecha = request.POST.get('fecha_entrega')
         if fecha:
@@ -1048,7 +1325,7 @@ def _get_total_venta_val(venta):
 @requiere_permiso('ver_dashboard')
 def dashboard(request):
     hoy = timezone.localdate()
-    ESTATUS_INGRESO = ('pagada', 'entregada')   # ambos cuentan como cobrado
+    ESTATUS_INGRESO = ESTATUS_COBRADO
 
     # Traer TODAS las ventas con sus detalles (para el cálculo híbrido)
     todas_ventas = (Ventas.objects
@@ -1117,9 +1394,9 @@ def dashboard(request):
         'cotizaciones_mes': Cotizaciones.objects.filter(fecha__gte=inicio_mes).count(),
     }
 
-    # ── Pedidos activos (pendiente + en producción) ───────────────────────
+    # ── Pedidos activos (en producción, pagados y terminados por entregar) ──
     pedidos_activos_qs = (Ventas.objects
-                          .filter(estatus__in=['pagada', 'en_produccion'])
+                          .filter(estatus__in=['en_produccion', 'pagada', 'terminado'])
                           .select_related('id_cotizacion__id_cliente',
                                           'id_cotizacion__id_producto',
                                           'id_cliente')
@@ -1458,3 +1735,186 @@ def eliminar_usuario(request, pk):
         'bloqueado': es_uno_mismo or ultimo_admin,
         'es_uno_mismo': es_uno_mismo,
     })
+
+
+# ── Configuración: impresora y ticket ──
+TICKET_CAMPOS_NEGOCIO = [
+    ('nombre_negocio', 'Nombre del negocio', 'Acrylitec'),
+    ('lema', 'Lema o giro', 'Corte y grabado láser'),
+    ('direccion', 'Dirección', 'Calle, número, colonia, ciudad'),
+    ('telefono', 'Teléfono', '55 1234 5678'),
+    ('whatsapp', 'WhatsApp', '55 1234 5678'),
+    ('correo', 'Correo', 'ventas@ejemplo.com'),
+    ('rfc', 'RFC', 'XAXX010101000'),
+    ('sitio_web', 'Página web', 'www.ejemplo.com'),
+    ('redes', 'Redes sociales', 'IG / FB @acrylitec'),
+]
+TICKET_CAMPOS_TEXTO = [
+    ('encabezado_extra', 'Texto bajo los datos del negocio', 'Ej. Horario: lun a sáb 9:00–19:00'),
+    ('mensaje_final', 'Mensaje final', '¡Gracias por su preferencia!'),
+]
+TICKET_INTERRUPTORES = [
+    ('mostrar_logo', 'Logo'),
+    ('mostrar_cliente', 'Nombre del cliente'),
+    ('mostrar_tel_cliente', 'Teléfono del cliente'),
+    ('mostrar_atendio', 'Quién atendió'),
+    ('mostrar_estatus', 'Estatus del pedido'),
+    ('mostrar_entrega', 'Fecha de entrega'),
+    ('mostrar_detalle_producto', 'Descripción del producto'),
+    ('mostrar_medidas', 'Medidas'),
+    ('mostrar_espesor', 'Espesor'),
+    ('mostrar_precio_unitario', 'Precio unitario'),
+    ('mostrar_abono_saldo', 'Abonado y saldo'),
+    ('mostrar_forma_pago', 'Forma de pago'),
+]
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def configuracion_impresora(request):
+    """La impresora se configura en cada equipo (localStorage); aquí solo va la página."""
+    return render(request, 'gestion/configuracion_impresora.html')
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+def configuracion_ticket(request):
+    cfg = ConfiguracionTicket.get_config()
+    if request.method == 'POST':
+        for nombre, _, _ in TICKET_CAMPOS_NEGOCIO + TICKET_CAMPOS_TEXTO:
+            setattr(cfg, nombre, request.POST.get(nombre, '').strip())
+        cfg.politicas = request.POST.get('politicas', '').strip()
+        cfg.qr_tipo = request.POST.get('qr_tipo', 'ninguno')
+        for estatus, _ in QR_ESTATUS:
+            campo = f'qr_{estatus}'
+            setattr(cfg, campo, request.POST.get(campo, getattr(cfg, campo)))
+        for destino in ('whatsapp', 'pedido', 'enlace'):
+            setattr(cfg, f'qr_texto_{destino}', request.POST.get(f'qr_texto_{destino}', '').strip())
+        enlace = request.POST.get('qr_enlace', '').strip()
+        cfg.qr_enlace = _normalizar_enlace(enlace) or enlace
+
+        # Validar solo los destinos que de verdad se usan
+        usados = _qr_tipos_usados(cfg)
+        def _donde(destino):
+            if cfg.qr_tipo != 'estatus':
+                return ''
+            nombres = [n for e, n in QR_ESTATUS if getattr(cfg, f'qr_{e}') == destino]
+            return f' (lo usa: {", ".join(nombres)})'
+        errores_qr = []
+        if 'whatsapp' in usados and not _whatsapp_negocio(cfg):
+            errores_qr.append('Código QR: escribe el WhatsApp (o teléfono) del negocio en "Datos del negocio"'
+                              + _donde('whatsapp') + '.')
+        if 'enlace' in usados and not _normalizar_enlace(enlace):
+            errores_qr.append('Código QR: escribe un enlace válido, por ejemplo www.instagram.com/acrylitec'
+                              + _donde('enlace') + '.')
+        for nombre, _ in TICKET_INTERRUPTORES:
+            setattr(cfg, nombre, request.POST.get(nombre) == 'on')
+        try:
+            cfg.full_clean()
+        except ValidationError as e:
+            etiquetas = dict((n, l) for n, l, _ in TICKET_CAMPOS_NEGOCIO + TICKET_CAMPOS_TEXTO)
+            etiquetas.update(politicas='Políticas', qr_tipo='Código QR', qr_enlace='Enlace del QR')
+            for campo, errores in e.message_dict.items():
+                messages.error(request, f'{etiquetas.get(campo, campo)}: {" ".join(errores)}')
+        else:
+            if errores_qr:
+                for error in errores_qr:
+                    messages.error(request, error)
+            else:
+                cfg.save()
+                messages.success(request, 'Ticket actualizado. Los cambios aplican a todas las ventas.')
+                return redirect('configuracion_ticket')
+
+    return render(request, 'gestion/configuracion_ticket.html', {
+        'cfg': cfg,
+        'campos_negocio': [(n, l, getattr(cfg, n), ph, ConfiguracionTicket._meta.get_field(n).max_length)
+                           for n, l, ph in TICKET_CAMPOS_NEGOCIO],
+        'campos_texto': [(n, l, getattr(cfg, n), ph, ConfiguracionTicket._meta.get_field(n).max_length)
+                         for n, l, ph in TICKET_CAMPOS_TEXTO],
+        'interruptores': [(n, l, getattr(cfg, n)) for n, l in TICKET_INTERRUPTORES],
+        'qr_tipos': ConfiguracionTicket.QR_TIPOS,
+        'qr_destinos': ConfiguracionTicket.QR_DESTINOS,
+        'qr_estatus': [(e, n, getattr(cfg, f'qr_{e}')) for e, n in QR_ESTATUS],
+        'qr_textos_campos': [
+            ('whatsapp', 'Texto bajo el QR de WhatsApp', cfg.qr_texto_whatsapp),
+            ('pedido', 'Texto bajo el QR del estado del pedido', cfg.qr_texto_pedido),
+            ('enlace', 'Texto bajo el QR del enlace', cfg.qr_texto_enlace),
+        ],
+        'qr_textos': QR_TEXTO_PREDETERMINADO,
+    })
+
+
+def _ticket_de_ejemplo(request):
+    """Venta de muestra (no se guarda) para la vista previa y el ticket de prueba."""
+    hoy = timezone.localdate()
+    lineas = [
+        {'nombre': 'Letrero de acrílico', 'detalle': 'Corte a la medida con grabado',
+         'medidas': '60 × 40 cm', 'espesor': '3', 'cantidad': 1,
+         'precio_unitario': Decimal('850.00'), 'importe': Decimal('850.00')},
+        {'nombre': 'Llaveros personalizados', 'detalle': 'Con nombre grabado',
+         'medidas': '5 × 3 cm', 'espesor': '3', 'cantidad': 10,
+         'precio_unitario': Decimal('25.00'), 'importe': Decimal('250.00')},
+    ]
+    resumen = {'subtotal': Decimal('1100.00'), 'descuento': Decimal('0'), 'iva': Decimal('176.00'),
+               'descuento_pct': '0', 'total': Decimal('1276.00')}
+    estatus = request.GET.get('estatus', 'en_produccion')
+    nombres = dict(QR_ESTATUS)
+    if estatus not in nombres:
+        estatus = 'en_produccion'
+    venta = SimpleNamespace(
+        id_venta=0, creado_en=timezone.now(), fecha_venta=hoy,
+        cliente_nombre='Cliente de ejemplo', atendio=request.user,
+        estatus=estatus, get_estatus_display=lambda: nombres[estatus],
+        fecha_entrega=hoy + datetime.timedelta(days=3),
+        total_calculado=Decimal('1276.00'), monto_abonado=Decimal('600.00'),
+        saldo_restante=Decimal('676.00'), forma_pago='efectivo',
+        get_forma_pago_display=lambda: 'Efectivo',
+    )
+    cfg = ConfiguracionTicket.get_config()
+    qr_url = _qr_url(request, venta, cfg, token='ejemplo')
+    return _ticket_datos(venta, '55 1234 5678', lineas, resumen, cfg, qr_url)
+
+
+@login_required
+@user_passes_test(es_admin, login_url='/sin-permiso/')
+@xframe_options_sameorigin  # vista previa en Configuración → Ticket
+def ticket_muestra(request):
+    datos = _ticket_de_ejemplo(request)
+    if request.GET.get('formato') == 'json':
+        datos['qr_img'] = _qr_imagen(datos['qr_url'])  # por si la impresora no tiene QR nativo
+        return JsonResponse({'ok': True, 'ticket': datos})
+    vista_previa = request.GET.get('vista_previa') == '1'
+    extra = {'barra': False, 'imprimir': False} if vista_previa else {}
+    return _render_ticket(request, datos, **extra)
+
+
+# ── Página pública del pedido (QR del ticket) ──
+@cache_control(private=True, no_store=True)
+def pedido_publico(request, token):
+    """
+    Sin sesión: el cliente ve el estatus y saldo de SU pedido con el código secreto del QR.
+    No muestra teléfono, dirección ni datos internos.
+    """
+    if len(token) < 16:
+        raise Http404
+    venta = get_object_or_404(
+        Ventas.objects.select_related('id_cotizacion__id_producto').prefetch_related('detalles__id_producto'),
+        token_publico=token,
+    )
+    cfg = ConfiguracionTicket.get_config()
+    lineas, _ = _desglose_venta(venta)
+    # El cliente solo ve 3 pasos; Pagada sigue siendo "En producción" y Cotización no marca ninguno
+    pasos_cliente = ['En producción', 'Listo para recoger', 'Entregado']
+    actual = {'en_produccion': 0, 'pagada': 0, 'terminado': 1, 'entregada': 2}.get(venta.estatus, -1)
+    respuesta = render(request, 'gestion/pedido_publico.html', {
+        'venta': venta,
+        'cfg': cfg,
+        'lineas': lineas,
+        'total': _total_venta(venta),
+        'saldo': venta.saldo_restante,
+        'pasos': [{'nombre': e, 'hecho': i <= actual, 'actual': i == actual} for i, e in enumerate(pasos_cliente)],
+        'sin_produccion': actual < 0,
+        'whatsapp': _whatsapp_negocio(cfg),
+    })
+    respuesta['X-Robots-Tag'] = 'noindex, nofollow'
+    return respuesta

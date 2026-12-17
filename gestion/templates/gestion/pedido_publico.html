@@ -1,0 +1,106 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#F7F6F3">
+    <title>Pedido VTA-{{ venta.id_venta|stringformat:"04d" }} — {{ cfg.nombre_negocio }}</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; background: #F7F6F3; color: #1A1814;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45;
+        }
+        .pagina { max-width: 480px; margin: 0 auto; padding: 24px 16px 40px; display: flex; flex-direction: column; gap: 16px; }
+        .encabezado { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        .encabezado img { width: 88px; height: auto; }
+        .encabezado .lema { color: #77716B; font-size: 0.875rem; }
+        .tarjeta { background: #fff; border: 1px solid #E8E6E1; border-radius: 16px; padding: 18px; }
+        .folio { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+        .folio h1 { margin: 0; font-size: 1.25rem; }
+        .folio span { color: #77716B; font-size: 0.8125rem; }
+        .pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+        .paso { display: flex; gap: 12px; align-items: flex-start; position: relative; padding-bottom: 14px; color: #A8A29C; }
+        .paso:last-child { padding-bottom: 0; }
+        .paso::before { content: ""; position: absolute; left: 11px; top: 24px; bottom: 0; width: 2px; background: #E8E6E1; }
+        .paso:last-child::before { display: none; }
+        .paso.hecho { color: #1A1814; }
+        .paso.hecho::before { background: #1A1814; }
+        .punto { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #D9D5CF; background: #fff;
+                 display: grid; place-items: center; font-size: 0.75rem; position: relative; z-index: 1; }
+        .paso.hecho .punto { background: #1A1814; border-color: #1A1814; color: #fff; }
+        .paso.actual .nombre { font-weight: 700; }
+        .paso .nombre { padding-top: 1px; }
+        .dato { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+        .dato + .dato { border-top: 1px solid #F0EEEA; }
+        .dato .etq { color: #77716B; }
+        .dato .valor { text-align: right; font-weight: 600; }
+        .renglon { padding: 8px 0; }
+        .renglon + .renglon { border-top: 1px solid #F0EEEA; }
+        .renglon .tec { color: #77716B; font-size: 0.8125rem; }
+        .saldo { color: #9B2226; }
+        .pagado { color: #2F5E33; }
+        h2 { font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: #77716B; margin: 0 0 8px; }
+        .boton { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 12px;
+                 background: #1A1814; color: #fff; text-decoration: none; font-weight: 600; }
+        .nota { text-align: center; color: #A8A29C; font-size: 0.75rem; }
+        .aviso { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #F7F6F3; color: #77716B; font-size: 0.875rem; }
+    </style>
+</head>
+<body>
+<main class="pagina">
+    <header class="encabezado">
+        {% if cfg.mostrar_logo %}<img src="{% static 'gestion/img/ticket-logo.png' %}" alt="{{ cfg.nombre_negocio }}">{% else %}<strong>{{ cfg.nombre_negocio }}</strong>{% endif %}
+        {% if cfg.lema %}<span class="lema">{{ cfg.lema }}</span>{% endif %}
+    </header>
+
+    <section class="tarjeta">
+        <div class="folio">
+            <h1>Pedido VTA-{{ venta.id_venta|stringformat:"04d" }}</h1>
+            <span>{% if venta.creado_en %}{{ venta.creado_en|date:"d/m/Y" }}{% else %}{{ venta.fecha_venta|date:"d/m/Y" }}{% endif %}</span>
+        </div>
+        <ol class="pasos" aria-label="Estatus del pedido">
+            {% for p in pasos %}
+            <li class="paso{% if p.hecho %} hecho{% endif %}{% if p.actual %} actual{% endif %}" {% if p.actual %}aria-current="step"{% endif %}>
+                <span class="punto" aria-hidden="true">{% if p.hecho %}✓{% endif %}</span>
+                <span class="nombre">{{ p.nombre }}</span>
+            </li>
+            {% endfor %}
+        </ol>
+        {% if sin_produccion %}<p class="aviso">Tu pedido aún no entra a producción.</p>{% endif %}
+    </section>
+
+    <section class="tarjeta">
+        <div class="dato"><span class="etq">Entrega</span><span class="valor">{{ venta.fecha_entrega|date:"d/m/Y"|default:"Por definir" }}</span></div>
+        <div class="dato"><span class="etq">Total</span><span class="valor">${{ total|floatformat:2 }}</span></div>
+        <div class="dato"><span class="etq">Abonado</span><span class="valor">${{ venta.monto_abonado|floatformat:2 }}</span></div>
+        <div class="dato"><span class="etq">Saldo</span>
+            {% if saldo > 0 %}<span class="valor saldo">${{ saldo|floatformat:2 }}</span>{% else %}<span class="valor pagado">Pagado</span>{% endif %}
+        </div>
+    </section>
+
+    <section class="tarjeta">
+        <h2>Productos</h2>
+        {% for l in lineas %}
+        <div class="renglon">
+            <div><strong>{{ l.nombre }}</strong> × {{ l.cantidad }}</div>
+            {% if l.medidas or l.espesor %}<div class="tec">{% if l.medidas %}{{ l.medidas }}{% endif %}{% if l.espesor %}{% if l.medidas %} · {% endif %}{{ l.espesor }} mm{% endif %}</div>{% endif %}
+        </div>
+        {% empty %}
+        <div class="renglon tec">Sin productos registrados.</div>
+        {% endfor %}
+    </section>
+
+    {% if whatsapp %}
+    <a class="boton" href="https://wa.me/{{ whatsapp }}?text={{ 'Hola, mi pedido es VTA-'|urlencode }}{{ venta.id_venta|stringformat:'04d' }}" target="_blank" rel="noopener">
+        ¿Dudas? Escríbenos por WhatsApp
+    </a>
+    {% endif %}
+
+    <p class="nota">Información actualizada al abrir esta página.</p>
+</main>
+</body>
+</html>

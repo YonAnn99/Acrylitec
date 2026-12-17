@@ -182,10 +182,10 @@
                     <div>
                         <label class="form-label" for="id_estatus">{% if venta_edicion %}Estatus{% else %}Estatus inicial{% endif %}</label>
                         <select name="estatus" id="id_estatus" class="form-select">
-                            <option value="cotizacion">Solo cotización</option>
-                            <option value="pendiente">Pendiente</option>
+                            <option value="cotizacion" selected>Cotización</option>
                             <option value="en_produccion">En producción</option>
                             <option value="pagada">Pagada</option>
+                            <option value="terminado">Terminado</option>
                             <option value="entregada">Entregada</option>
                         </select>
                     </div>
@@ -774,7 +774,9 @@
                         .join('\n');
                     alert(`⚠️ Pedido guardado correctamente.\n\nLos siguientes materiales están en stock bajo:\n${lista}\n\nRevisa tu inventario.`);
                 }
-                window.location.href = `/ventas/${data.venta_id}/`;
+                // Si este equipo tiene "imprimir al confirmar", el detalle imprime el ticket solo
+                const imprimir = window.AcryImpresora && AcryImpresora.config().auto ? '?imprimir=1' : '';
+                window.location.href = `/ventas/${data.venta_id}/${imprimir}`;
             } else {
                 alert('Error en el servidor: ' + data.error);
                 btn.disabled = false;

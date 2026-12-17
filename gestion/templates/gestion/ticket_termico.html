@@ -1,0 +1,136 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ticket {{ t.folio }} — {{ t.nombre }}</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <style>
+        /* Rollo térmico de {{ ancho }} mm: área imprimible ~{% if ancho == 58 %}48{% else %}72{% endif %} mm */
+        @page { size: {{ ancho }}mm auto; margin: 0; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: #fff; color: #000; }
+        body {
+            font-family: "Consolas", "Courier New", ui-monospace, monospace;
+            font-size: {% if ancho == 58 %}10.5px{% else %}12px{% endif %};
+            line-height: 1.35;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .ticket {
+            width: {% if ancho == 58 %}48mm{% else %}72mm{% endif %};
+            margin: 0 auto;
+            padding: 3mm 0 6mm;
+            break-after: page;
+        }
+        .ticket:last-of-type { break-after: auto; }
+        .centro { text-align: center; }
+        .logo { display: block; width: {% if ancho == 58 %}22mm{% else %}28mm{% endif %}; margin: 0 auto 2mm; }
+        .negocio { font-size: 1.2em; font-weight: 700; }
+        .sep { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
+        .fila { display: flex; justify-content: space-between; gap: 2mm; }
+        .fila > :first-child { min-width: 0; }
+        .fila > :last-child { text-align: right; }
+        .etq { text-transform: uppercase; font-size: 0.85em; white-space: nowrap; }
+        .renglon { margin-bottom: 1.6mm; }
+        .renglon .nombre { font-weight: 700; word-break: break-word; }
+        .renglon .chico { font-size: 0.9em; }
+        .total { font-size: 1.35em; font-weight: 700; margin: 1mm 0; }
+        .fuerte { font-weight: 700; }
+        .separado { margin-top: 1mm; }
+        .pie { margin-top: 3mm; }
+        .politicas { margin-top: 2mm; font-size: 0.85em; }
+        .qr { margin-top: 3mm; text-align: center; }
+        .qr img { display: block; width: {% if ancho == 58 %}26mm{% else %}32mm{% endif %}; height: auto; margin: 0 auto 1mm; image-rendering: pixelated; }
+
+        /* Barra de controles: solo en pantalla */
+        .barra {
+            position: sticky; top: 0; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+            padding: 10px; background: #f2f0ec; border-bottom: 1px solid #ddd;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+        }
+        .barra a, .barra button {
+            display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 10px;
+            border: 1px solid #ccc; background: #fff; color: #111; text-decoration: none; font: inherit; cursor: pointer;
+        }
+        .barra .activo, .barra .principal { background: #111; color: #fff; border-color: #111; }
+        .barra .principal { font-weight: 600; }
+        @media screen {
+            body { background: {% if barra %}#e9e7e2{% else %}#fff{% endif %}; }
+            .ticket { background: #fff; margin: 16px auto; padding: 4mm 3mm 6mm; width: calc({% if ancho == 58 %}48mm{% else %}72mm{% endif %} + 6mm);{% if barra %} box-shadow: 0 4px 18px rgba(0,0,0,.12);{% endif %} }
+        }
+        @media print { .barra { display: none; } }
+    </style>
+</head>
+<body>
+    {% if barra %}
+    <div class="barra">
+        <a href="?ancho=80&amp;sin_imprimir=1" data-ancho="80" class="{% if ancho == 80 %}activo{% endif %}">80 mm</a>
+        <a href="?ancho=58&amp;sin_imprimir=1" data-ancho="58" class="{% if ancho == 58 %}activo{% endif %}">58 mm</a>
+        <button type="button" class="principal" onclick="window.print()">Imprimir</button>
+        <button type="button" onclick="window.close()">Cerrar</button>
+    </div>
+    {% endif %}
+
+    {% for _ in copias %}
+    <main class="ticket">
+        <div class="centro">
+            {% if t.logo_url %}<img class="logo" src="{{ t.logo_url }}" alt="{{ t.nombre }}">{% else %}<div class="negocio">{{ t.nombre }}</div>{% endif %}
+            {% if t.lema %}<div>{{ t.lema }}</div>{% endif %}
+            {% for linea in t.negocio %}<div class="chico">{{ linea }}</div>{% endfor %}
+        </div>
+
+        <hr class="sep">
+        <div class="fila"><span class="fuerte">{{ t.folio }}</span><span>{{ t.fecha }}</span></div>
+        {% for etq, valor in t.campos %}
+        <div class="fila"><span class="etq">{{ etq }}</span><span>{{ valor }}</span></div>
+        {% endfor %}
+
+        <hr class="sep">
+        {% for r in t.renglones %}
+        <div class="renglon">
+            <div class="nombre">{{ r.nombre }}</div>
+            {% if r.detalle %}<div class="chico">{{ r.detalle }}</div>{% endif %}
+            {% if r.tec %}<div class="chico">{{ r.tec }}</div>{% endif %}
+            <div class="fila"><span>{{ r.cant_precio }}</span><span>{{ r.importe }}</span></div>
+        </div>
+        {% empty %}
+        <div class="centro">Sin productos registrados.</div>
+        {% endfor %}
+
+        <hr class="sep">
+        {% for x in t.totales %}
+        <div class="fila{% if x.grande %} total{% endif %}{% if x.fuerte %} fuerte{% endif %}{% if x.separado %} separado{% endif %}"><span>{{ x.etq }}</span><span>{{ x.valor }}</span></div>
+        {% endfor %}
+
+        {% if t.mensaje_final or t.politicas %}
+        <hr class="sep">
+        {% if t.mensaje_final %}<div class="centro pie">{{ t.mensaje_final }}</div>{% endif %}
+        {% if t.politicas %}<div class="politicas">{% for p in t.politicas %}<div>{{ p }}</div>{% endfor %}</div>{% endif %}
+        {% endif %}
+
+        {% if qr_img %}
+        <div class="qr">
+            <img src="{{ qr_img }}" alt="Código QR">
+            {% if t.qr_texto %}<div>{{ t.qr_texto }}</div>{% endif %}
+        </div>
+        {% endif %}
+    </main>
+    {% endfor %}
+
+    <script>
+        // Recordar el ancho elegido (misma clave que Configuración → Impresora)
+        (function () {
+            try {
+                var cfg = JSON.parse(localStorage.getItem('acrylitec-impresora') || '{}') || {};
+                cfg.ancho = Number("{{ ancho }}");
+                localStorage.setItem('acrylitec-impresora', JSON.stringify(cfg));
+            } catch (e) {}
+        })();
+        // Abrir el diálogo de impresión en cuanto cargue el logo (salvo ?sin_imprimir=1)
+        if ("{{ imprimir|yesno:'1,' }}" === '1') {
+            window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 150); });
+        }
+    </script>
+</body>
+</html>

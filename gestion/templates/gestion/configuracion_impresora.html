@@ -1,0 +1,245 @@
+{% extends 'gestion/base.html' %}
+
+{% block title %}Configuración de impresora — Acrylitec{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <span class="page-eyebrow">Ajustes / Configuración</span>
+        <h1 class="page-title">Configuración</h1>
+        <p class="page-subtitle">La impresora se guarda <strong>en este equipo</strong>: cada computadora o celular tiene la suya.</p>
+    </div>
+</header>
+
+{% include 'gestion/_tabs_configuracion.html' %}
+
+<div class="pos-layout">
+    <div class="pos-main" style="flex-basis: 560px;">
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-plug" style="color: var(--clr-text-muted);"></i>Conexión</span>
+                <span class="card-hint">¿cómo está conectada la impresora?</span>
+            </div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 10px;" role="radiogroup" aria-label="Tipo de conexión">
+                <label class="opcion-conexion">
+                    <input type="radio" name="conexion" value="sistema">
+                    <i class="bi bi-pc-display"></i>
+                    <span>
+                        <span><strong>Impresora instalada en el equipo</strong> <span class="badge-rec">Recomendada</span></span>
+                        <span class="opcion-desc">Cable USB, red/Wi-Fi o Bluetooth ya emparejada en Windows, Android o iPhone. Se elige en el diálogo de impresión.</span>
+                    </span>
+                </label>
+                <label class="opcion-conexion" data-requiere="bluetooth">
+                    <input type="radio" name="conexion" value="bluetooth">
+                    <i class="bi bi-bluetooth"></i>
+                    <span>
+                        <strong>Bluetooth directo</strong>
+                        <span class="opcion-desc">Térmicas portátiles Bluetooth. Imprime sin diálogo y sin instalar nada. Chrome en Android o computadora.</span>
+                        <span class="opcion-aviso" hidden>Este navegador no permite Bluetooth directo. Usa Chrome en Android o en computadora.</span>
+                    </span>
+                </label>
+                <label class="opcion-conexion" data-requiere="serial">
+                    <input type="radio" name="conexion" value="serial">
+                    <i class="bi bi-usb-symbol"></i>
+                    <span>
+                        <strong>USB / Serial directo</strong>
+                        <span class="opcion-desc">Térmicas por cable USB (puerto serial) o Bluetooth como puerto COM. Imprime sin diálogo. Chrome o Edge en computadora.</span>
+                        <span class="opcion-aviso" hidden>Este navegador no permite USB/Serial directo. Usa Chrome o Edge en computadora.</span>
+                    </span>
+                </label>
+
+                <!-- Bluetooth -->
+                <div class="panel-conexion" data-panel="bluetooth" hidden>
+                    <div>
+                        <span class="eyebrow">Impresora vinculada</span>
+                        <div id="btNombre" style="font-weight: 600; margin-top: 4px;">Ninguna</div>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary" id="btBuscar"><i class="bi bi-search"></i> Buscar impresora</button>
+                        <button type="button" class="btn" id="btOlvidar"><i class="bi bi-x-lg"></i> Olvidar</button>
+                    </div>
+                    <span class="form-text">Enciende la impresora y actívala en modo Bluetooth. Si no aparece, emparéjala primero en los ajustes de Bluetooth del equipo.</span>
+                </div>
+
+                <!-- USB / Serial -->
+                <div class="panel-conexion" data-panel="serial" hidden>
+                    <div>
+                        <span class="eyebrow">Puerto vinculado</span>
+                        <div id="serialNombre" style="font-weight: 600; margin-top: 4px;">Ninguno</div>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: end;">
+                        <button type="button" class="btn btn-primary" id="serialElegir"><i class="bi bi-usb-plug"></i> Elegir puerto</button>
+                        <button type="button" class="btn" id="serialOlvidar"><i class="bi bi-x-lg"></i> Olvidar</button>
+                        <div>
+                            <label class="form-label" for="cfgBaudios">Velocidad</label>
+                            <select class="form-select" id="cfgBaudios" data-cfg="baudios">
+                                <option value="9600">9600</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                                <option value="115200">115200</option>
+                            </select>
+                        </div>
+                    </div>
+                    <span class="form-text">Si la impresora imprime símbolos raros, prueba otra velocidad (casi todas usan 9600 o 115200).</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-sliders" style="color: var(--clr-text-muted);"></i>Papel e impresión</span>
+            </div>
+            <div class="card-body config-grid">
+                <div>
+                    <span class="form-label">Ancho del rollo</span>
+                    <div style="display: flex; gap: 6px;">
+                        <button type="button" class="chip" data-ancho="80">80 mm</button>
+                        <button type="button" class="chip" data-ancho="58">58 mm</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label" for="cfgCopias">Copias por venta</label>
+                    <select class="form-select" id="cfgCopias" data-cfg="copias">
+                        <option value="1">1</option>
+                        <option value="2">2 (cliente y taller)</option>
+                        <option value="3">3</option>
+                    </select>
+                </div>
+                <div class="form-check form-switch config-ancho" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cfgAuto" data-cfg="auto">
+                    <label class="form-check-label" for="cfgAuto">Imprimir el ticket automáticamente al confirmar una venta en el punto de venta</label>
+                </div>
+                <div class="solo-directo form-check form-switch" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cfgCortar" data-cfg="cortar">
+                    <label class="form-check-label" for="cfgCortar">Cortar el papel al terminar</label>
+                </div>
+                <div class="solo-directo form-check form-switch" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cfgLogo" data-cfg="logo">
+                    <label class="form-check-label" for="cfgLogo">Imprimir el logo</label>
+                </div>
+                <div class="solo-directo form-check form-switch config-ancho" style="margin: 0;">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cfgQrImagen" data-cfg="qr_imagen">
+                    <label class="form-check-label" for="cfgQrImagen">Imprimir el código QR como imagen <span class="text-muted">(actívalo si tu impresora no imprime el QR)</span></label>
+                </div>
+                <div class="solo-directo config-ancho">
+                    <label class="form-label" for="cfgCodificacion">Acentos y ñ</label>
+                    <select class="form-select" id="cfgCodificacion" data-cfg="codificacion">
+                        <option value="pc850">Normal (PC850, la mayoría de las impresoras)</option>
+                        <option value="pc437">Alterna (PC437)</option>
+                        <option value="ascii">Quitar acentos (si salen símbolos raros)</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body" style="display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+                <div>
+                    <strong>Ticket de prueba</strong>
+                    <div class="text-muted" style="font-size: 0.8125rem;">Imprime una venta de ejemplo con la configuración de arriba.</div>
+                </div>
+                <button type="button" class="btn btn-primary" id="btnPrueba"><i class="bi bi-printer"></i> Imprimir ticket de prueba</button>
+            </div>
+        </section>
+    </div>
+
+    <aside class="pos-aside">
+        <section class="card">
+            <div class="card-header">
+                <span class="card-title-row"><i class="bi bi-lightbulb" style="color: var(--clr-text-muted);"></i>Guía rápida</span>
+            </div>
+            <div class="card-body guia-impresora">
+                <details open>
+                    <summary>Impresora instalada (USB, red o Bluetooth)</summary>
+                    <ol>
+                        <li>Instala la impresora térmica en Windows con el driver del fabricante (o emparéjala por Bluetooth).</li>
+                        <li>En una venta, pulsa <strong>Imprimir ticket</strong>.</li>
+                        <li>En el diálogo elige la impresora térmica y, en <em>Más ajustes</em>, <strong>Márgenes: Ninguno</strong>. Chrome lo recuerda.</li>
+                    </ol>
+                </details>
+                <details>
+                    <summary>Imprimir sin que salga el diálogo</summary>
+                    <ol>
+                        <li>Pon la impresora térmica como <strong>predeterminada</strong> en Windows.</li>
+                        <li>Clic derecho en el escritorio → Nuevo → Acceso directo.</li>
+                        <li>Ubicación: <code>"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing https://acrylitec.up.railway.app/</code></li>
+                        <li>Abre el sistema siempre desde ese acceso directo (con Chrome cerrado antes).</li>
+                    </ol>
+                </details>
+                <details>
+                    <summary>Bluetooth o USB directo</summary>
+                    <ol>
+                        <li>Elige la conexión arriba y pulsa <strong>Buscar impresora</strong> o <strong>Elegir puerto</strong>.</li>
+                        <li>Selecciona tu impresora en la ventana del navegador.</li>
+                        <li>Imprime el <strong>ticket de prueba</strong>. Si salen símbolos raros, cambia <em>Acentos y ñ</em>.</li>
+                    </ol>
+                    <p class="text-muted" style="margin: 0;">En iPhone/iPad usa la opción “Impresora instalada”: Safari no permite Bluetooth ni USB directo.</p>
+                </details>
+            </div>
+        </section>
+    </aside>
+</div>
+
+<script>
+(function () {
+    const AI = window.AcryImpresora;
+    if (!AI) return;
+    const radios = document.querySelectorAll('input[name="conexion"]');
+
+    function pintar() {
+        const c = AI.config();
+        radios.forEach(r => {
+            r.checked = r.value === c.conexion;
+            r.closest('.opcion-conexion').classList.toggle('activa', r.checked);
+        });
+        document.querySelectorAll('.panel-conexion').forEach(p => { p.hidden = p.dataset.panel !== c.conexion; });
+        document.querySelectorAll('.solo-directo').forEach(el => { el.hidden = c.conexion === 'sistema'; });
+        document.querySelectorAll('[data-ancho]').forEach(b => b.classList.toggle('active', Number(b.dataset.ancho) === c.ancho));
+        document.querySelectorAll('[data-cfg]').forEach(el => {
+            const v = c[el.dataset.cfg];
+            if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
+        });
+        document.getElementById('btNombre').textContent = c.bt_nombre || 'Ninguna';
+        document.getElementById('serialNombre').textContent = c.serial_nombre || 'Ninguno';
+    }
+
+    function guardar(cambios) {
+        AI.guardar(cambios);
+        pintar();
+        if (window.acryToast) acryToast('Guardado en este equipo.', 'success');
+    }
+
+    // Conexiones que este navegador no soporta
+    document.querySelectorAll('[data-requiere]').forEach(op => {
+        if (!AI.soporta[op.dataset.requiere]) {
+            op.classList.add('deshabilitada');
+            op.querySelector('input').disabled = true;
+            op.querySelector('.opcion-aviso').hidden = false;
+        }
+    });
+
+    radios.forEach(r => r.addEventListener('change', () => guardar({ conexion: r.value })));
+    document.querySelectorAll('[data-ancho]').forEach(b => b.addEventListener('click', () => guardar({ ancho: Number(b.dataset.ancho) })));
+    document.querySelectorAll('[data-cfg]').forEach(el => el.addEventListener('change', () => {
+        const valor = el.type === 'checkbox' ? el.checked : (el.dataset.cfg === 'codificacion' ? el.value : Number(el.value));
+        guardar({ [el.dataset.cfg]: valor });
+    }));
+
+    function conError(promesa) {
+        return promesa.then(pintar).catch(e => {
+            if (e && e.name === 'NotFoundError') return;  // canceló la ventana
+            console.error(e);
+            if (window.acryToast) acryToast('No se pudo vincular la impresora.', 'error');
+        });
+    }
+    document.getElementById('btBuscar').addEventListener('click', () => conError(AI.elegirBluetooth().then(() => acryToast('Impresora Bluetooth vinculada.', 'success'))));
+    document.getElementById('btOlvidar').addEventListener('click', () => conError(AI.olvidarBluetooth()));
+    document.getElementById('serialElegir').addEventListener('click', () => conError(AI.elegirSerial().then(() => acryToast('Puerto vinculado.', 'success'))));
+    document.getElementById('serialOlvidar').addEventListener('click', () => conError(AI.olvidarSerial()));
+    document.getElementById('btnPrueba').addEventListener('click', () => AI.imprimirPrueba());
+
+    pintar();
+})();
+</script>
+{% endblock %}

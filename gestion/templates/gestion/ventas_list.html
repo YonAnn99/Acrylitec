@@ -33,8 +33,8 @@
         <span class="kpi-value">{{ resumen.en_produccion }}</span>
     </div>
     <div>
-        <span class="kpi-label">Pendientes</span>
-        <span class="kpi-value">{{ resumen.pendientes }}</span>
+        <span class="kpi-label">Terminadas</span>
+        <span class="kpi-value">{{ resumen.terminadas }}</span>
     </div>
     <div>
         <span class="kpi-label">Entregadas</span>
@@ -53,10 +53,6 @@
             <i class="bi bi-file-earmark-text morph-icon" aria-hidden="true"></i>
             <span class="morph-label">Cotización</span><span class="morph-label-short" aria-hidden="true">Cotiz.</span><span class="morph-count" data-conteo="cotizacion">0</span>
         </button>
-        <button type="button" class="morph-tab" role="tab" data-tab="pendiente" data-titulo="Pendiente" id="tab-pendiente" aria-selected="false" aria-controls="panelVentas">
-            <i class="bi bi-hourglass-split morph-icon" aria-hidden="true"></i>
-            <span class="morph-label">Pendiente</span><span class="morph-label-short" aria-hidden="true">Pend.</span><span class="morph-count" data-conteo="pendiente">0</span>
-        </button>
         <button type="button" class="morph-tab" role="tab" data-tab="en_produccion" data-titulo="En producción" id="tab-en_produccion" aria-selected="false" aria-controls="panelVentas">
             <i class="bi bi-gear morph-icon" aria-hidden="true"></i>
             <span class="morph-label">En producción</span><span class="morph-label-short" aria-hidden="true">Prod.</span><span class="morph-count" data-conteo="en_produccion">0</span>
@@ -64,6 +60,10 @@
         <button type="button" class="morph-tab" role="tab" data-tab="pagada" data-titulo="Pagada" id="tab-pagada" aria-selected="false" aria-controls="panelVentas">
             <i class="bi bi-cash-coin morph-icon" aria-hidden="true"></i>
             <span class="morph-label">Pagada</span><span class="morph-label-short" aria-hidden="true">Pagada</span><span class="morph-count" data-conteo="pagada">0</span>
+        </button>
+        <button type="button" class="morph-tab" role="tab" data-tab="terminado" data-titulo="Terminado" id="tab-terminado" aria-selected="false" aria-controls="panelVentas">
+            <i class="bi bi-box-seam morph-icon" aria-hidden="true"></i>
+            <span class="morph-label">Terminado</span><span class="morph-label-short" aria-hidden="true">Term.</span><span class="morph-count" data-conteo="terminado">0</span>
         </button>
         <button type="button" class="morph-tab" role="tab" data-tab="entregada" data-titulo="Entregada" id="tab-entregada" aria-selected="false" aria-controls="panelVentas">
             <i class="bi bi-check2-circle morph-icon" aria-hidden="true"></i>
@@ -108,9 +108,9 @@
                 <td class="hide-mobile text-num text-muted" style="font-size: 0.8125rem;">{{ v.fecha_entrega|date:"d M Y"|default:"—" }}</td>
                 <td>
                     {% if v.estatus == 'cotizacion' %}<span class="badge tag-cotizacion">Cotización</span>
-                    {% elif v.estatus == 'pendiente' %}<span class="badge tag-pendiente">Pendiente</span>
                     {% elif v.estatus == 'en_produccion' %}<span class="badge tag-en_produccion">En producción</span>
                     {% elif v.estatus == 'pagada' %}<span class="badge tag-pagada">Pagada</span>
+                    {% elif v.estatus == 'terminado' %}<span class="badge tag-terminado">Terminado</span>
                     {% elif v.estatus == 'entregada' %}<span class="badge tag-entregada">Entregada</span>
                     {% endif %}
                 </td>

@@ -6,7 +6,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#F7F6F3">
-    <link rel="icon" type="image/png" href="{% static 'gestion/img/logo_acrylitec.png' %}">
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="{% static 'gestion/img/pwa/apple-touch-icon.png' %}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Acrylitec">
     <title>{% block title %}Acrylitec — Gestión{% endblock %}</title>
     {% include 'gestion/_theme_init.html' %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,6 +22,8 @@
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link href="{% static 'gestion/css/main.css' %}" rel="stylesheet">
+    <!-- Impresión de tickets: en el head para que las páginas lo usen al cargar -->
+    <script src="{% static 'gestion/js/impresora.js' %}"></script>
 </head>
 
 <body>
@@ -79,6 +87,9 @@
                 <a class="side-link {% if url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% endif %}" href="{% url 'lista_usuarios' %}">
                     <i class="bi bi-person-gear"></i><span>Usuarios</span>
                 </a>
+                <a class="side-link {% if url_name == 'configuracion_ticket' or url_name == 'configuracion_impresora' %}active{% endif %}" href="{% url 'configuracion_impresora' %}">
+                    <i class="bi bi-gear"></i><span>Configuración</span>
+                </a>
                 {% endif %}
             </div>
             {% endif %}
@@ -92,6 +103,10 @@
                     <span class="sidebar-user-role">{% if es_admin %}Administrador{% else %}Cajero{% endif %}</span>
                 </span>
             </div>
+            <button class="sidebar-action sidebar-install" type="button" data-instalar-app hidden>
+                <i class="bi bi-download" aria-hidden="true"></i>
+                <span>Instalar app</span>
+            </button>
             <div class="sidebar-user-actions">
                 <button class="sidebar-action theme-toggle" type="button" data-theme-toggle aria-label="Cambiar a modo oscuro">
                     <span class="sidebar-action-icon" aria-hidden="true">
@@ -155,8 +170,8 @@
         <i class="bi bi-stack"></i><span>Inventario</span>
     </a>
     {% endif %}
-    <button class="dock-item {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}{% endif %}" type="button" id="dockMore" aria-expanded="false" aria-controls="dockSheet">
-        {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}<span class="dock-pill" aria-hidden="true"></span>{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}{% endif %}
+    <button class="dock-item {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' or url_name == 'configuracion_ticket' or url_name == 'configuracion_impresora' %}active{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}active{% endif %}{% endif %}" type="button" id="dockMore" aria-expanded="false" aria-controls="dockSheet">
+        {% if url_name == 'lista_materiales' or url_name == 'crear_material' or url_name == 'eliminar_material' or url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' or url_name == 'configuracion_precios' or url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' or url_name == 'configuracion_ticket' or url_name == 'configuracion_impresora' %}<span class="dock-pill" aria-hidden="true"></span>{% elif puede.ver_dashboard %}{% if url_name == 'inventario_productos' or url_name == 'editar_stock_producto' %}<span class="dock-pill" aria-hidden="true"></span>{% endif %}{% endif %}
         <i class="bi bi-grid-3x3-gap"></i><span>Más</span>
     </button>
 </nav>
@@ -176,8 +191,10 @@
         {% endif %}
         {% if es_admin %}
         <a class="sheet-tile {% if url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% endif %}" href="{% url 'lista_usuarios' %}" style="--i: 4;"><i class="bi bi-person-gear"></i><span>Usuarios</span></a>
+        <a class="sheet-tile {% if url_name == 'configuracion_ticket' or url_name == 'configuracion_impresora' %}active{% endif %}" href="{% url 'configuracion_impresora' %}" style="--i: 5;"><i class="bi bi-gear"></i><span>Configuración</span></a>
         {% endif %}
-        <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 5;"><i class="bi bi-display"></i><span>Monitor</span></a>
+        <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 6;"><i class="bi bi-display"></i><span>Monitor</span></a>
+        <button class="sheet-tile" type="button" data-instalar-app hidden style="--i: 7;"><i class="bi bi-download"></i><span>Instalar app</span></button>
     </div>
     <div class="dock-sheet-foot">
         <span class="avatar">{{ request.user.username|slice:":2"|upper }}</span>
@@ -205,6 +222,7 @@
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script src="{% static 'gestion/js/motion.js' %}"></script>
+<script src="{% static 'gestion/js/pwa.js' %}"></script>
 
 <script>
     // ── Tema claro/oscuro (port de beui.dev theme-toggle, variante circle) ──

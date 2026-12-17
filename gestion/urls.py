@@ -35,6 +35,12 @@ urlpatterns = [
     path('ventas/<int:pk>/estatus/', views.actualizar_estatus_venta, name='actualizar_estatus_venta'),
     path('ventas/<int:pk>/abono/', views.actualizar_abono_venta, name='actualizar_abono_venta'),
     path('ventas/<int:pk>/editar/', views.editar_venta, name='editar_venta'),
+    path('ventas/<int:pk>/ticket/', views.ticket_venta, name='ticket_venta'),
+    path('ventas/<int:pk>/ticket.json', views.ticket_venta_json, name='ticket_venta_json'),
+    path('ajustes/impresora/', views.configuracion_impresora, name='configuracion_impresora'),
+    path('ajustes/ticket/', views.configuracion_ticket, name='configuracion_ticket'),
+    path('ajustes/ticket/muestra/', views.ticket_muestra, name='ticket_muestra'),
+    path('pedido/<str:token>/', views.pedido_publico, name='pedido_publico'),
     path('pedidos/nuevo/', views.nuevo_pedido, name='nuevo_pedido'),
     path('pantalla-taller/', views.pantalla_pendientes, name='pantalla_pendientes'),
 
@@ -51,6 +57,11 @@ urlpatterns = [
     # ── AJAX ────────────────────────────────────────────────
     path('ajax/crear-cliente/', views.crear_cliente_ajax, name='crear_cliente_ajax'),
 
+
+    # ── App instalable (PWA) ────────────────────────────────
+    path('manifest.webmanifest', views.manifest, name='manifest'),
+    path('sw.js', views.service_worker, name='service_worker'),
+    path('offline/', views.offline, name='offline'),
 
     # ── LOGIN ────────────────────────────────────────────────
     path('login/', views.login_view, name='login'),
