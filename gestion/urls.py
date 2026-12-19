@@ -1,6 +1,6 @@
 from django.urls import path, re_path
 from django.conf import settings
-from . import views
+from . import views, views_catalogo
 
 urlpatterns = [
     # ── Dashboard ───────────────────────────────────────────
@@ -62,6 +62,16 @@ urlpatterns = [
     path('manifest.webmanifest', views.manifest, name='manifest'),
     path('sw.js', views.service_worker, name='service_worker'),
     path('offline/', views.offline, name='offline'),
+
+    # ── Catálogo en línea ───────────────────────────────────
+    path('ajustes/catalogo/', views_catalogo.catalogo_admin, name='catalogo_admin'),
+    path('ajustes/catalogo/estado/', views_catalogo.catalogo_estado, name='catalogo_estado'),
+    path('ajustes/catalogo/producto/<int:pk>/', views_catalogo.catalogo_producto_guardar, name='catalogo_producto_guardar'),
+    path('ajustes/catalogo/qr.<str:formato>', views_catalogo.catalogo_qr, name='catalogo_qr'),
+    path('catalogo/', views_catalogo.catalogo_raiz, name='catalogo_raiz'),
+    path('catalogo/<slug:slug>/', views_catalogo.catalogo_publico, name='catalogo_publico'),
+    path('catalogo/<slug:slug>/imprimir/', views_catalogo.catalogo_imprimir, name='catalogo_imprimir'),
+    path('catalogo/<slug:slug>/evento/', views_catalogo.catalogo_evento, name='catalogo_evento'),
 
     # ── LOGIN ────────────────────────────────────────────────
     path('login/', views.login_view, name='login'),

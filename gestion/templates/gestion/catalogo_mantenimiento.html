@@ -1,0 +1,24 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#FAF9F7">
+    <title>{{ cfg.titulo }} — en actualización</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{% static 'gestion/css/catalogo.css' %}" rel="stylesheet">
+</head>
+<body class="acento-{{ cfg.acento }}" style="padding-bottom: 0;">
+<main class="mantenimiento">
+    <div class="caja">
+        <img src="{{ logo_url }}" alt="">
+        <h1>Catálogo en actualización</h1>
+        <p>{{ cfg.mensaje_mantenimiento|default:"Estamos actualizando nuestro catálogo. Vuelve pronto." }}</p>
+        {% if whatsapp %}<a class="boton boton-wa" href="https://wa.me/{{ whatsapp }}" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> Escríbenos por WhatsApp</a>{% endif %}
+    </div>
+</main>
+</body>
+</html>

@@ -73,6 +73,11 @@
                 <a class="side-link {% if url_name == 'lista_clientes' or url_name == 'crear_cliente' or url_name == 'eliminar_cliente' or url_name == 'editar_cliente' %}active{% endif %}" href="{% url 'lista_clientes' %}">
                     <i class="bi bi-people"></i><span>Clientes</span>
                 </a>
+                {% if es_admin %}
+                <a class="side-link {% if url_name == 'catalogo_admin' %}active{% endif %}" href="{% url 'catalogo_admin' %}">
+                    <i class="bi bi-shop-window"></i><span>Catálogo en línea</span>
+                </a>
+                {% endif %}
             </div>
 
             {% if es_admin or puede.configurar_precios %}
@@ -192,6 +197,7 @@
         {% if es_admin %}
         <a class="sheet-tile {% if url_name == 'lista_usuarios' or url_name == 'crear_usuario' or url_name == 'editar_usuario' or url_name == 'eliminar_usuario' or url_name == 'restablecer_contrasena' %}active{% endif %}" href="{% url 'lista_usuarios' %}" style="--i: 4;"><i class="bi bi-person-gear"></i><span>Usuarios</span></a>
         <a class="sheet-tile {% if url_name == 'configuracion_ticket' or url_name == 'configuracion_impresora' %}active{% endif %}" href="{% url 'configuracion_impresora' %}" style="--i: 5;"><i class="bi bi-gear"></i><span>Configuración</span></a>
+        <a class="sheet-tile {% if url_name == 'catalogo_admin' %}active{% endif %}" href="{% url 'catalogo_admin' %}" style="--i: 6;"><i class="bi bi-shop-window"></i><span>Catálogo</span></a>
         {% endif %}
         <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 6;"><i class="bi bi-display"></i><span>Monitor</span></a>
         <button class="sheet-tile" type="button" data-instalar-app hidden style="--i: 7;"><i class="bi bi-download"></i><span>Instalar app</span></button>

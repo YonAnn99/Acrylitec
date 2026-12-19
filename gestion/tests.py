@@ -5,7 +5,10 @@ from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Clientes, ConfiguracionTicket, DetalleVenta, Productos, Ventas
+from .models import (
+    CategoriaCatalogo, Clientes, ConfiguracionCatalogo, ConfiguracionTicket, DetalleVenta, EventoCatalogo,
+    ProductoCatalogo, Productos, VarianteCatalogo, Ventas,
+)
 
 
 class NuevoPedidoTests(TestCase):
@@ -662,3 +665,244 @@ class EstatusTests(TestCase):
         self.assertFalse(any(p['hecho'] for p in pasos))
         self.assertContains(resp, 'Tu pedido aún no entra a producción.')
         self.assertNotContains(resp, 'Cotización')
+
+
+class CatalogoTests(TestCase):
+    """Catálogo en línea: panel solo admin, página pública, precios, eventos y QR."""
+    def setUp(self):
+        self.admin = User.objects.create_superuser('jefe', password='x', first_name='Jefa')
+        self.client.force_login(self.admin)
+        self.cfg = ConfiguracionCatalogo.get_config()
+        self.cfg.activo = True
+        self.cfg.whatsapp = '55 1234 5678'
+        self.cfg.save()
+        self.fijo = Productos.objects.create(nombre='Exhibidor con tapa', precio_fijo=Decimal('450'), stock_actual=7,
+                                             porcentaje_utilidad=40)
+        self.medida = Productos.objects.create(nombre='Placa a la medida')
+        self.oculto = Productos.objects.create(nombre='Producto secreto', precio_fijo=Decimal('99'))
+        ProductoCatalogo.objects.create(producto=self.fijo, publicado=True, destacado=True, medidas='20 × 20 × 25 cm')
+        ProductoCatalogo.objects.create(producto=self.medida, publicado=True)
+        ProductoCatalogo.objects.create(producto=self.oculto, publicado=False)
+        self.url = reverse('catalogo_publico', args=['acrylitec'])
+
+    def _guardar(self, producto, **datos):
+        return self.client.post(reverse('catalogo_producto_guardar', args=[producto.pk]),
+                                data=json.dumps(datos), content_type='application/json')
+
+    def _publico(self):
+        self.client.logout()
+        return self.client.get(self.url)
+
+    def test_datos_iniciales_de_la_migracion(self):
+        self.assertTrue(CategoriaCatalogo.objects.filter(nombre='Exhibidores').exists())
+        self.assertEqual(VarianteCatalogo.objects.filter(tipo='espesor').count(), 3)
+        self.assertTrue(VarianteCatalogo.objects.filter(tipo='color', nombre='Blanco opal').exists())
+
+    def test_panel_solo_admin(self):
+        self.assertEqual(self.client.get(reverse('catalogo_admin')).status_code, 200)
+        self.client.force_login(User.objects.create_user('cajero', password='x'))
+        resp = self.client.get(reverse('catalogo_admin'))
+        self.assertRedirects(resp, '/sin-permiso/?next=' + reverse('catalogo_admin'), fetch_redirect_response=False)
+        self.assertEqual(self._guardar(self.fijo, publicado=False).status_code, 302)
+
+    def test_publico_solo_publicados_y_sin_datos_internos(self):
+        resp = self._publico()
+        self.assertEqual(resp.status_code, 200)
+        nombres = [p['nombre'] for p in resp.context['productos']]
+        self.assertEqual(nombres, ['Exhibidor con tapa', 'Placa a la medida'])  # destacado primero
+        self.assertNotContains(resp, 'Producto secreto')
+        datos = resp.context['productos'][0]
+        for interno in ('stock_actual', 'porcentaje_utilidad', 'precio_fijo'):
+            self.assertNotIn(interno, datos)
+        self.assertIn('csrftoken', resp.cookies)
+
+    def test_precios(self):
+        datos = {p['nombre']: p for p in self._publico().context['productos']}
+        self.assertEqual((datos['Exhibidor con tapa']['precio'], datos['Exhibidor con tapa']['modo']), ('450.00', 'fijo'))
+        self.assertEqual((datos['Placa a la medida']['precio'], datos['Placa a la medida']['modo']), (None, 'cotizar'))
+        self.client.force_login(self.admin)
+        self.assertTrue(self._guardar(self.fijo, precio_catalogo='399.5').json()['ok'])
+        j = self._guardar(self.medida, precio_catalogo='380').json()
+        self.assertEqual((j['precio'], j['modo']), ('380.00', 'desde'))
+        datos = {p['nombre']: p for p in self._publico().context['productos']}
+        self.assertEqual(datos['Exhibidor con tapa']['precio'], '399.50')
+        self.assertEqual(datos['Placa a la medida']['modo'], 'desde')
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.precio_fijo, Decimal('450'))  # el POS no cambia
+
+    def test_guardar_valida(self):
+        self.assertEqual(self._guardar(self.fijo, precio_catalogo='-5').status_code, 400)
+        self.assertEqual(self._guardar(self.fijo, precio_catalogo='abc').status_code, 400)
+        self.assertEqual(self._guardar(self.fijo, etiqueta='gratis').status_code, 400)
+        self.assertEqual(self._guardar(self.fijo, variantes=[999999]).status_code, 400)
+        self.assertEqual(self._guardar(self.fijo, categoria=999999).status_code, 400)
+        color = VarianteCatalogo.objects.get(tipo='color', nombre='Negro brillante')
+        espesor = VarianteCatalogo.objects.get(tipo='espesor', nombre='6 mm')
+        espesor.ajuste_precio = Decimal('80')
+        espesor.save()
+        cat = CategoriaCatalogo.objects.get(nombre='Exhibidores')
+        j = self._guardar(self.oculto, publicado=True, destacado=True, etiqueta='nuevo', categoria=cat.pk,
+                          sku='EXH-01', variantes=[color.pk, espesor.pk]).json()
+        self.assertTrue(j['ok'] and j['publicado'] and j['destacado'])
+        datos = {p['nombre']: p for p in self._publico().context['productos']}
+        secreto = datos['Producto secreto']
+        self.assertEqual(secreto['etiqueta'], 'Nuevo')
+        self.assertEqual(secreto['colores'], [{'id': color.pk, 'nombre': 'Negro brillante'}])
+        self.assertEqual(secreto['espesores'], [{'id': espesor.pk, 'nombre': '6 mm', 'ajuste': '80.00'}])
+        self.assertEqual(secreto['categoria_nombre'], 'Exhibidores')
+
+    def test_producto_nuevo_crea_ficha(self):
+        nuevo = Productos.objects.create(nombre='Llavero')
+        self.assertTrue(self._guardar(nuevo, publicado=True).json()['ok'])
+        self.assertTrue(ProductoCatalogo.objects.get(producto=nuevo).publicado)
+
+    def test_inactivo_muestra_mantenimiento(self):
+        self.client.post(reverse('catalogo_estado'), {'activo': '0'})
+        self.assertFalse(ConfiguracionCatalogo.get_config().activo)
+        resp = self.client.get(self.url + '?vista_previa=1')  # el admin sí lo ve
+        self.assertTemplateUsed(resp, 'gestion/catalogo_publico.html')
+        resp = self._publico()
+        self.assertTemplateUsed(resp, 'gestion/catalogo_mantenimiento.html')
+        self.assertNotContains(resp, 'Exhibidor con tapa')
+        self.assertEqual(resp['X-Robots-Tag'], 'noindex, nofollow')
+
+    def test_slug_equivocado_y_raiz(self):
+        self.assertEqual(self.client.get(reverse('catalogo_publico', args=['otro'])).status_code, 404)
+        self.assertRedirects(self.client.get(reverse('catalogo_raiz')), self.url)
+
+    def test_vistas_una_por_sesion_y_no_en_vista_previa(self):
+        self.client.get(self.url + '?vista_previa=1')
+        self.assertEqual(EventoCatalogo.objects.filter(tipo='vista').count(), 0)
+        self.client.logout()
+        self.client.get(self.url)
+        self.client.get(self.url)
+        self.assertEqual(EventoCatalogo.objects.filter(tipo='vista').count(), 1)
+
+    def _evento(self, **datos):
+        return self.client.post(reverse('catalogo_evento', args=['acrylitec']), data=json.dumps(datos),
+                                content_type='application/json')
+
+    def test_eventos_y_kpis(self):
+        self.client.logout()
+        self.client.get(self.url)
+        self.assertTrue(self._evento(tipo='agregar', producto=self.fijo.pk).json()['ok'])
+        self._evento(tipo='agregar', producto=self.fijo.pk)
+        self._evento(tipo='agregar', producto=self.medida.pk)
+        self.assertEqual(self._evento(tipo='agregar', producto=self.oculto.pk).status_code, 400)
+        self.assertEqual(self._evento(tipo='vista').status_code, 400)
+        self.assertEqual(self._evento(tipo='borrar').status_code, 400)
+        self._evento(tipo='envio')
+        self._evento(tipo='medida')
+        self.client.force_login(self.admin)
+        kpis = self.client.get(reverse('catalogo_admin')).context['kpis']
+        self.assertEqual((kpis['vistas'], kpis['envios'], kpis['medidas']), (1, 1, 1))
+        self.assertEqual(kpis['top'], [{'nombre': 'Exhibidor con tapa', 'n': 2}, {'nombre': 'Placa a la medida', 'n': 1}])
+
+    def test_tope_de_eventos_por_sesion(self):
+        from . import views_catalogo
+        self.client.logout()
+        for _ in range(views_catalogo.TOPE_EVENTOS_SESION + 5):
+            self._evento(tipo='envio')
+        self.assertEqual(EventoCatalogo.objects.count(), views_catalogo.TOPE_EVENTOS_SESION)
+
+    def test_eventos_con_catalogo_apagado(self):
+        self.cfg.activo = False
+        self.cfg.save()
+        self.assertEqual(self._evento(tipo='envio').status_code, 404)
+        self.assertEqual(EventoCatalogo.objects.count(), 0)
+
+    def test_qr_descargable(self):
+        for formato, tipo in (('png', 'image/png'), ('svg', 'image/svg+xml')):
+            resp = self.client.get(reverse('catalogo_qr', args=[formato]))
+            self.assertEqual(resp['Content-Type'], tipo)
+            self.assertIn('attachment', resp['Content-Disposition'])
+        self.assertEqual(self.client.get(reverse('catalogo_qr', args=['exe'])).status_code, 404)
+
+    def _personalizar(self, **cambios):
+        datos = {'accion': 'personalizar', 'titulo': 'Catálogo Acrylitec', 'slug': 'acrylitec', 'acento': 'dorado',
+                 'whatsapp': '5512345678', 'plantilla_mensaje': 'Hola {lista_productos}'}
+        datos.update(cambios)
+        return self.client.post(reverse('catalogo_admin'), datos)
+
+    def test_personalizar_whatsapp(self):
+        self._personalizar(whatsapp='123')
+        self.assertEqual(ConfiguracionCatalogo.get_config().whatsapp, '55 1234 5678')  # no se guardó
+        self._personalizar(whatsapp='')
+        ticket = ConfiguracionTicket.get_config()
+        ticket.whatsapp = '5598765432'
+        ticket.save()
+        self.assertEqual(self._publico().context['whatsapp'], '525598765432')
+        self.client.force_login(self.admin)
+        self._personalizar(whatsapp='+52 55 1111 2222', slug='Mi Catálogo')
+        cfg = ConfiguracionCatalogo.get_config()
+        self.assertEqual(cfg.slug, 'mi-catalogo')
+        self.assertEqual(self.client.get(reverse('catalogo_publico', args=['mi-catalogo'])).context['whatsapp'], '525511112222')
+
+    def test_personalizar_plantilla_requiere_lista(self):
+        self._personalizar(plantilla_mensaje='Hola sin lista')
+        self.assertIn('{lista_productos}', ConfiguracionCatalogo.get_config().plantilla_mensaje)
+        self.assertNotEqual(ConfiguracionCatalogo.get_config().plantilla_mensaje, 'Hola sin lista')
+
+    def test_listas_categorias_y_variantes(self):
+        self.client.post(reverse('catalogo_admin'), {'accion': 'categoria_nueva', 'nombre': 'Trofeos'})
+        cat = CategoriaCatalogo.objects.get(nombre='Trofeos')
+        ficha = ProductoCatalogo.objects.get(producto=self.fijo)
+        ficha.categoria = cat
+        ficha.save()
+        self.client.post(reverse('catalogo_admin'), {'accion': 'categoria_borrar', 'id': cat.pk})
+        ficha.refresh_from_db()
+        self.assertIsNone(ficha.categoria)
+        self.client.post(reverse('catalogo_admin'), {'accion': 'variante_nueva', 'tipo': 'espesor', 'nombre': '9 mm', 'ajuste_precio': '120'})
+        self.assertEqual(VarianteCatalogo.objects.get(nombre='9 mm').ajuste_precio, Decimal('120'))
+        self.client.post(reverse('catalogo_admin'), {'accion': 'variante_nueva', 'tipo': 'espesor', 'nombre': '12 mm', 'ajuste_precio': '-1'})
+        self.assertFalse(VarianteCatalogo.objects.filter(nombre='12 mm').exists())
+
+    def test_imprimir(self):
+        resp = self._publico()
+        resp = self.client.get(reverse('catalogo_imprimir', args=['acrylitec']))
+        self.assertContains(resp, 'Exhibidor con tapa')
+        self.assertContains(resp, 'Precio a cotizar')
+        self.assertNotContains(resp, 'Producto secreto')
+        self.cfg.activo = False
+        self.cfg.save()
+        self.assertEqual(self.client.get(reverse('catalogo_imprimir', args=['acrylitec'])).status_code, 404)
+
+    def test_no_toca_inventario(self):
+        self._publico()
+        self._evento(tipo='agregar', producto=self.fijo.pk)
+        self._evento(tipo='envio')
+        self.fijo.refresh_from_db()
+        self.assertEqual(self.fijo.stock_actual, 7)
+        self.assertEqual(Ventas.objects.count(), 0)
+
+    def test_servicio_laser(self):
+        resp = self._publico()
+        self.assertContains(resp, 'data-abrir-laser')
+        self.assertContains(resp, 'id="formLaser"')
+        self.assertContains(resp, 'Corte y grabado láser')
+        self.assertTrue(self._evento(tipo='laser').json()['ok'])
+        self.assertEqual(EventoCatalogo.objects.filter(tipo='laser').count(), 1)
+        self.assertContains(self.client.get(reverse('catalogo_imprimir', args=['acrylitec'])), 'Corte y grabado láser')
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse('catalogo_admin')).context['kpis']['laser'], 1)
+        self._personalizar(laser_titulo='Grabado láser personalizado', laser_texto='Te cotizamos tu diseño.',
+                           mostrar_laser='on')
+        resp = self._publico()
+        self.assertContains(resp, 'Grabado láser personalizado')
+        self.assertContains(resp, 'Te cotizamos tu diseño.')
+        self.client.force_login(self.admin)
+        self._personalizar()  # sin mostrar_laser = apagado
+        resp = self._publico()
+        self.assertNotContains(resp, 'data-abrir-laser')
+        self.assertNotContains(resp, 'id="formLaser"')
+
+    def test_aviso_anticipo_y_servicios_abajo(self):
+        resp = self._publico()
+        html = resp.content.decode()
+        self.assertEqual(html.count('Todo proyecto requiere el 50 % de anticipo.'), 2)  # pie y pedido
+        self.assertGreater(html.index('class="servicios"'), html.index('id="productos"'))
+        self.assertNotIn('laser-chip', html)
+        self.assertContains(self.client.get(reverse('catalogo_imprimir', args=['acrylitec'])), '50 % de anticipo')
+        self.client.force_login(self.admin)
+        self._personalizar(aviso_anticipo='')
+        self.assertNotContains(self._publico(), 'anticipo')

@@ -1,0 +1,247 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    {% if vista_previa %}<meta name="robots" content="noindex, nofollow">{% endif %}
+    <meta name="theme-color" content="#FAF9F7">
+    <meta name="description" content="{{ cfg.descripcion }}">
+    <meta property="og:title" content="{{ cfg.titulo }}">
+    <meta property="og:description" content="{{ cfg.descripcion }}">
+    <title>{{ cfg.titulo }}</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{% static 'gestion/css/catalogo.css' %}" rel="stylesheet">
+</head>
+<body class="acento-{{ cfg.acento }}">
+{% if vista_previa %}<div class="vp-aviso">Vista previa{% if not cfg.activo %} · el catálogo está apagado{% endif %}</div>{% endif %}
+
+<header class="cab">
+    <div class="cab-marca">
+        <img src="{{ logo_url }}" alt="" width="44" height="44">
+        <div>
+            <h1>{{ cfg.titulo }}</h1>
+            {% if cfg.descripcion %}<p>{{ cfg.descripcion }}</p>{% endif %}
+        </div>
+    </div>
+    {% if cfg.banner %}<p class="banner">{{ cfg.banner }}</p>{% endif %}
+</header>
+
+<div class="barra">
+    <label class="buscador">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="search" id="buscar" placeholder="Buscar productos" aria-label="Buscar productos" autocomplete="off">
+    </label>
+    <nav class="categorias" id="categorias" aria-label="Categorías"></nav>
+</div>
+
+<main class="contenido">
+    <section id="seccionDestacados" class="seccion" hidden>
+        <h2>Destacados</h2>
+        <div class="rejilla" id="destacados"></div>
+    </section>
+    <section class="seccion">
+        <h2 id="tituloTodos">Todos los productos</h2>
+        <div class="rejilla" id="productos"></div>
+        <p class="vacio" id="vacio" hidden>No encontramos productos con esa búsqueda.</p>
+    </section>
+
+
+    <div class="servicios">
+        {% if cfg.mostrar_laser %}
+        <section class="medida-cta servicio-laser" id="servicioLaser">
+            <div>
+                <span class="servicio-eyebrow"><i class="bi bi-lightning-charge-fill"></i> Servicio</span>
+                <h2>{{ cfg.laser_titulo }}</h2>
+                {% if cfg.laser_texto %}<p>{{ cfg.laser_texto }}</p>{% endif %}
+            </div>
+            <button type="button" class="boton boton-sec" data-abrir-laser><i class="bi bi-whatsapp"></i> Cotizar por WhatsApp</button>
+        </section>
+        {% endif %}
+        <section class="medida-cta">
+            <div>
+                <h2>¿Necesitas otra medida?</h2>
+                <p>Cortamos acrílico a la medida: dinos largo, ancho, espesor y cantidad y te cotizamos por WhatsApp.</p>
+            </div>
+            <button type="button" class="boton boton-sec" data-abrir-medida><i class="bi bi-rulers"></i> Solicitar medida especial</button>
+        </section>
+    </div>
+
+    <footer class="pie">
+        {% if cfg.tiempo_entrega %}<p><i class="bi bi-clock"></i> {{ cfg.tiempo_entrega }}</p>{% endif %}
+        {% if cfg.aviso_anticipo %}<p class="anticipo"><i class="bi bi-cash-coin"></i> {{ cfg.aviso_anticipo }}</p>{% endif %}
+        {% if cfg.horario %}<p><i class="bi bi-shop"></i> {{ cfg.horario }}</p>{% endif %}
+        <p>Los precios son estimados; te confirmamos el total por WhatsApp. No se cobra en línea.</p>
+        <a href="{% url 'catalogo_imprimir' cfg.slug %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Descargar catálogo en PDF</a>
+    </footer>
+</main>
+
+<!-- Botón flotante del pedido -->
+<button type="button" class="carrito-flotante" id="abrirCarrito" hidden>
+    <i class="bi bi-bag"></i>
+    <span>Ver pedido</span>
+    <span class="carrito-n" id="carritoN">0</span>
+    <span class="carrito-total" id="carritoTotal"></span>
+</button>
+
+<div class="fondo" id="fondo" hidden></div>
+
+<!-- Ficha del producto -->
+<section class="hoja" id="hojaFicha" role="dialog" aria-modal="true" aria-labelledby="fichaNombre" hidden>
+    <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    <div class="ficha">
+        <div class="ficha-foto" id="fichaFoto"></div>
+        <div class="ficha-info">
+            <span class="etiqueta" id="fichaEtiqueta" hidden></span>
+            <h2 id="fichaNombre"></h2>
+            <p class="ficha-precio" id="fichaPrecio"></p>
+            <p class="ficha-medidas" id="fichaMedidas" hidden></p>
+            <p class="ficha-desc" id="fichaDesc" hidden></p>
+            <div class="opciones" id="fichaColores" hidden>
+                <span class="opciones-titulo">Color / acabado</span>
+                <div class="opciones-lista" data-grupo="color"></div>
+            </div>
+            <div class="opciones" id="fichaEspesores" hidden>
+                <span class="opciones-titulo">Espesor</span>
+                <div class="opciones-lista" data-grupo="espesor"></div>
+            </div>
+            <div class="ficha-cantidad">
+                <span class="opciones-titulo">Cantidad</span>
+                <div class="contador">
+                    <button type="button" data-menos aria-label="Menos">−</button>
+                    <input type="number" id="fichaCantidad" value="1" min="1" max="9999" inputmode="numeric" aria-label="Cantidad">
+                    <button type="button" data-mas aria-label="Más">+</button>
+                </div>
+            </div>
+            <button type="button" class="boton" id="fichaAgregar"><i class="bi bi-bag-plus"></i> Agregar al pedido</button>
+            <button type="button" class="enlace" data-abrir-medida data-desde-ficha>¿Necesitas otra medida?</button>
+        </div>
+    </div>
+</section>
+
+<!-- Pedido (carrito) -->
+<section class="hoja hoja-lateral" id="hojaCarrito" role="dialog" aria-modal="true" aria-labelledby="carritoTitulo" hidden>
+    <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    <h2 id="carritoTitulo">Tu pedido</h2>
+    <ul class="carrito-lista" id="carritoLista"></ul>
+    <div class="carrito-resumen">
+        <div><span>Subtotal estimado</span><strong id="carritoSubtotal">$0.00</strong></div>
+        <p id="carritoCotizar" hidden>Algunos productos se cotizan: te confirmamos su precio por WhatsApp.</p>
+    </div>
+    <form id="formPedido" class="formulario" novalidate>
+        <fieldset class="tipo-pedido">
+            <legend class="opciones-titulo">Tipo de pedido</legend>
+            <label><input type="radio" name="tipo" value="menudeo" checked> <span>Personal / Menudeo</span></label>
+            <label><input type="radio" name="tipo" value="mayoreo"> <span>Corporativo / Mayoreo</span></label>
+        </fieldset>
+        <div class="campos-empresa" id="camposEmpresa" hidden>
+            <label>Nombre de la empresa
+                <input type="text" name="empresa" maxlength="120" autocomplete="organization">
+            </label>
+            <fieldset class="factura">
+                <legend>¿Requieres factura?</legend>
+                <label><input type="radio" name="factura" value="si"> Sí</label>
+                <label><input type="radio" name="factura" value="no" checked> No</label>
+            </fieldset>
+        </div>
+        <label>Tu nombre
+            <input type="text" name="nombre" maxlength="80" autocomplete="name" required>
+        </label>
+        <label>Notas adicionales
+            <textarea name="notas" rows="3" maxlength="600" placeholder="Ej. Con tapa abatible, requiere grabado de logo"></textarea>
+        </label>
+        {% if cfg.tiempo_entrega or cfg.aviso_anticipo or cfg.horario %}
+        <div class="info-entrega">
+            {% if cfg.tiempo_entrega %}<p><i class="bi bi-clock"></i> {{ cfg.tiempo_entrega }}</p>{% endif %}
+            {% if cfg.aviso_anticipo %}<p class="anticipo"><i class="bi bi-cash-coin"></i> {{ cfg.aviso_anticipo }}</p>{% endif %}
+            {% if cfg.horario %}<p><i class="bi bi-shop"></i> {{ cfg.horario }}</p>{% endif %}
+        </div>
+        {% endif %}
+        <p class="error" id="errorPedido" hidden></p>
+        {% if whatsapp %}
+        <button type="submit" class="boton boton-wa"><i class="bi bi-whatsapp"></i> Enviar pedido por WhatsApp</button>
+        {% else %}
+        <p class="error">Por ahora no podemos recibir pedidos en línea.</p>
+        {% endif %}
+        <button type="button" class="enlace" id="vaciarCarrito">Vaciar pedido</button>
+    </form>
+</section>
+
+<!-- Medida especial -->
+<section class="hoja" id="hojaMedida" role="dialog" aria-modal="true" aria-labelledby="medidaTitulo" hidden>
+    <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    <form id="formMedida" class="formulario" novalidate>
+        <h2 id="medidaTitulo">Solicitar medida especial</h2>
+        <p class="sub" id="medidaProducto" hidden></p>
+        <div class="fila-3">
+            <label>Largo (cm)<input type="number" name="largo" min="0.1" step="0.1" inputmode="decimal" required></label>
+            <label>Ancho (cm)<input type="number" name="ancho" min="0.1" step="0.1" inputmode="decimal" required></label>
+            <label>Alto (cm)<input type="number" name="alto" min="0" step="0.1" inputmode="decimal" placeholder="Opcional"></label>
+        </div>
+        <div class="fila-2">
+            <label>Espesor
+                <select name="espesor" id="medidaEspesor"><option value="">No sé / recomiéndame</option></select>
+            </label>
+            <label>Cantidad<input type="number" name="cantidad" min="1" value="1" inputmode="numeric" required></label>
+        </div>
+        <label>Color / acabado
+            <select name="color" id="medidaColor"><option value="">Sin preferencia</option></select>
+        </label>
+        <label>Tu nombre<input type="text" name="nombre" maxlength="80" autocomplete="name"></label>
+        <label>Notas<textarea name="notas" rows="2" maxlength="600" placeholder="Ej. Para placa con grabado, con perforaciones"></textarea></label>
+        <p class="error" id="errorMedida" hidden></p>
+        {% if whatsapp %}
+        <button type="submit" class="boton boton-wa"><i class="bi bi-whatsapp"></i> Enviar por WhatsApp</button>
+        {% else %}
+        <p class="error">Por ahora no podemos recibir pedidos en línea.</p>
+        {% endif %}
+    </form>
+</section>
+
+{% if cfg.mostrar_laser %}
+<!-- Cotización de corte / grabado láser -->
+<section class="hoja" id="hojaLaser" role="dialog" aria-modal="true" aria-labelledby="laserTitulo" hidden>
+    <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    <form id="formLaser" class="formulario" novalidate>
+        <h2 id="laserTitulo">Cotizar {{ cfg.laser_titulo|lower }}</h2>
+        <fieldset class="tipo-pedido tipo-3">
+            <legend class="opciones-titulo">¿Qué necesitas?</legend>
+            <label><input type="radio" name="servicio" value="Corte láser"> <span>Corte</span></label>
+            <label><input type="radio" name="servicio" value="Grabado láser"> <span>Grabado</span></label>
+            <label><input type="radio" name="servicio" value="Corte y grabado láser" checked> <span>Ambos</span></label>
+        </fieldset>
+        <label>Material
+            <select name="material">
+                <option value="Acrílico">Acrílico</option>
+                <option value="Material que yo llevo">Material que yo llevo</option>
+                <option value="No sé, que me recomienden">No sé / recomiéndame</option>
+            </select>
+        </label>
+        <div class="fila-2">
+            <label>Medidas aprox.<input type="text" name="medidas" maxlength="80" placeholder="Ej. 30 × 20 cm"></label>
+            <label>Cantidad<input type="number" name="cantidad" min="1" value="1" inputmode="numeric"></label>
+        </div>
+        <label>¿Qué quieres cortar o grabar?
+            <textarea name="descripcion" rows="3" maxlength="600" required placeholder="Ej. Logotipo grabado en placa de 30 × 20 cm, 10 piezas"></textarea>
+        </label>
+        <label class="check"><input type="checkbox" name="archivo"> <span>Tengo el diseño o archivo y lo mando por WhatsApp</span></label>
+        <label>Tu nombre<input type="text" name="nombre" maxlength="80" autocomplete="name"></label>
+        <p class="error" id="errorLaser" hidden></p>
+        {% if whatsapp %}
+        <button type="submit" class="boton boton-wa"><i class="bi bi-whatsapp"></i> Enviar por WhatsApp</button>
+        {% else %}
+        <p class="error">Por ahora no podemos recibir pedidos en línea.</p>
+        {% endif %}
+    </form>
+</section>
+{% endif %}
+
+<div class="aviso-flotante" id="aviso" role="status" aria-live="polite" hidden></div>
+
+{{ datos|json_script:"datosCatalogo" }}
+<script src="{% static 'gestion/js/catalogo.js' %}"></script>
+</body>
+</html>

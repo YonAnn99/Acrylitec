@@ -330,3 +330,136 @@ class ConfiguracionTicket(models.Model):
     def get_config(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+# ── Catálogo en línea ───────────────────────────────────────
+# Lo que ve el cliente en /catalogo/<slug>/. No toca el POS ni el inventario:
+# el pedido llega por WhatsApp y el equipo lo confirma y cobra como siempre.
+
+class CategoriaCatalogo(models.Model):
+    nombre = models.CharField(max_length=60)
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'catalogo_categoria'
+        ordering = ['orden', 'nombre']
+        verbose_name = 'Categoría del catálogo'
+        verbose_name_plural = 'Categorías del catálogo'
+
+    def __str__(self):
+        return self.nombre
+
+
+class VarianteCatalogo(models.Model):
+    """Lista general de colores/acabados y espesores; cada producto marca cuáles aplican."""
+    TIPOS = [('color', 'Color / acabado'), ('espesor', 'Espesor')]
+    tipo = models.CharField(max_length=10, choices=TIPOS)
+    nombre = models.CharField(max_length=60)
+    # Solo para espesores: se suma al precio por pieza (ej. 6 mm +$80)
+    ajuste_precio = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    orden = models.PositiveIntegerField(default=0)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'catalogo_variante'
+        ordering = ['tipo', 'orden', 'id']
+        verbose_name = 'Variante del catálogo'
+        verbose_name_plural = 'Variantes del catálogo'
+
+    def __str__(self):
+        return f'{self.get_tipo_display()}: {self.nombre}'
+
+
+class ProductoCatalogo(models.Model):
+    ETIQUETAS = [
+        ('', 'Sin etiqueta'),
+        ('nuevo', 'Nuevo'),
+        ('mas_vendido', 'Más vendido'),
+        ('bajo_pedido', 'Bajo pedido'),
+        ('mayoreo', 'Mayoreo B2B'),
+    ]
+    producto = models.OneToOneField(Productos, on_delete=models.CASCADE, related_name='catalogo')
+    publicado = models.BooleanField(default=False)
+    destacado = models.BooleanField(default=False)
+    # Precio solo para el catálogo (promoción o "desde"); vacío = precio fijo del POS
+    precio_catalogo = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    etiqueta = models.CharField(max_length=15, choices=ETIQUETAS, blank=True, default='')
+    categoria = models.ForeignKey(CategoriaCatalogo, on_delete=models.SET_NULL, null=True, blank=True)
+    sku = models.CharField(max_length=40, blank=True, default='')
+    descripcion = models.TextField(max_length=1000, blank=True, default='')
+    medidas = models.CharField(max_length=80, blank=True, default='')
+    variantes = models.ManyToManyField(VarianteCatalogo, blank=True)
+
+    class Meta:
+        db_table = 'catalogo_producto'
+        verbose_name = 'Producto en el catálogo'
+        verbose_name_plural = 'Productos en el catálogo'
+
+    def __str__(self):
+        return f'Catálogo: {self.producto}'
+
+
+class ConfiguracionCatalogo(models.Model):
+    """Singleton (siempre 1 registro)."""
+    ACENTOS = [('obsidiana', 'Negro obsidiana'), ('dorado', 'Dorado'), ('plateado', 'Plateado')]
+    PLANTILLA = (
+        'Hola Acrylitec, quiero hacer el siguiente pedido desde su catálogo en línea:\n\n'
+        'Cliente: {nombre_cliente}\n'
+        'Tipo: {tipo_pedido}\n\n'
+        '{lista_productos}\n\n'
+        'Subtotal estimado: {subtotal_estimado}\n'
+        'Notas: {notas}'
+    )
+    activo = models.BooleanField(default=False)
+    slug = models.SlugField(max_length=40, default='acrylitec')
+    titulo = models.CharField(max_length=80, default='Catálogo Acrylitec')
+    descripcion = models.CharField(max_length=240, blank=True,
+                                   default='Exhibidores, señalización y placas de acrílico a la medida.')
+    banner = models.CharField(max_length=160, blank=True, default='')
+    acento = models.CharField(max_length=10, choices=ACENTOS, default='dorado')
+    logo = models.CharField(max_length=255, blank=True, default='')
+    # Vacío = el WhatsApp de Configuración → Ticket
+    whatsapp = models.CharField(max_length=40, blank=True, default='')
+    plantilla_mensaje = models.TextField(max_length=1500, default=PLANTILLA)
+    horario = models.CharField(max_length=120, blank=True, default='')
+    tiempo_entrega = models.CharField(max_length=120, blank=True, default='Fabricación estimada: 3 a 5 días hábiles')
+    aviso_anticipo = models.CharField(max_length=160, blank=True, default='Todo proyecto requiere el 50 % de anticipo.')
+    mensaje_compartir = models.CharField(max_length=240, blank=True,
+                                         default='Conoce nuestro catálogo de acrílico y arma tu pedido aquí:')
+    mensaje_mantenimiento = models.CharField(max_length=240, blank=True,
+                                             default='Estamos actualizando nuestro catálogo. Vuelve pronto o escríbenos por WhatsApp.')
+    # Servicio de corte y grabado láser (se cotiza por WhatsApp)
+    mostrar_laser = models.BooleanField(default=True)
+    laser_titulo = models.CharField(max_length=80, default='Corte y grabado láser')
+    laser_texto = models.CharField(
+        max_length=300, blank=True,
+        default='Cortamos y grabamos con láser tus diseños: logotipos, nombres, piezas y regalos personalizados. '
+                'Cuéntanos tu idea o mándanos tu archivo y te cotizamos por WhatsApp.')
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'configuracion_catalogo'
+        verbose_name = 'Configuración del catálogo'
+        verbose_name_plural = 'Configuración del catálogo'
+
+    def __str__(self):
+        return self.titulo
+
+    @classmethod
+    def get_config(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class EventoCatalogo(models.Model):
+    """Analítica básica: vistas, productos agregados, envíos a WhatsApp y medidas especiales."""
+    TIPOS = [('vista', 'Vista'), ('agregar', 'Agregado al pedido'), ('envio', 'Pedido enviado'),
+             ('medida', 'Medida especial'), ('laser', 'Cotización de corte/grabado láser')]
+    tipo = models.CharField(max_length=10, choices=TIPOS)
+    producto = models.ForeignKey(Productos, on_delete=models.SET_NULL, null=True, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'catalogo_evento'
+        verbose_name = 'Evento del catálogo'
+        verbose_name_plural = 'Eventos del catálogo'

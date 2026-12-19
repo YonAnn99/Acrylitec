@@ -1,0 +1,444 @@
+{% extends 'gestion/base.html' %}
+{% load static %}
+
+{% block title %}Catálogo en línea — Acrylitec{% endblock %}
+
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <span class="page-eyebrow">Ajustes / Catálogo</span>
+        <h1 class="page-title">Catálogo en línea</h1>
+    </div>
+</header>
+
+<!-- Estado y difusión -->
+<section class="card cat-estado" data-url-publica="{{ url_publica }}" data-url-estado="{% url 'catalogo_estado' %}">
+    {% csrf_token %}
+    <div class="card-body cat-estado-body">
+        <div class="cat-estado-info">
+            <div class="form-check form-switch cat-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="catActivo" {% if cfg.activo %}checked{% endif %}>
+                <label class="form-check-label" for="catActivo">
+                    <span data-estado-texto>{% if cfg.activo %}Tu catálogo está en línea{% else %}Tu catálogo está apagado{% endif %}</span>
+                </label>
+            </div>
+            <p class="cat-estado-desc">Tus clientes ven tus productos, arman su pedido y te lo mandan por WhatsApp. No cobra en línea ni descuenta inventario: tú confirmas y cobras como siempre.</p>
+            <p class="cat-estado-desc" data-aviso-apagado {% if cfg.activo %}hidden{% endif %}>Mientras esté apagado, quien abra el enlace verá "Catálogo en actualización".</p>
+            {% if not whatsapp_efectivo %}
+            <p class="cat-alerta"><i class="bi bi-exclamation-triangle"></i> Falta el número de WhatsApp: captúralo en <a href="?tab=personalizar">Personalizar</a> para que los clientes puedan enviar su pedido.</p>
+            {% endif %}
+            <div class="cat-enlace">
+                <code id="catUrl">{{ url_publica }}</code>
+            </div>
+            <div class="cat-acciones">
+                <button type="button" class="btn btn-sm" data-copiar><i class="bi bi-link-45deg"></i> Copiar enlace</button>
+                <a class="btn btn-sm" href="{{ url_publica }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Abrir catálogo</a>
+                <a class="btn btn-sm" href="https://wa.me/?text={{ texto_compartir|urlencode }}" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> Compartir por WhatsApp</a>
+                <a class="btn btn-sm" href="{% url 'catalogo_imprimir' cfg.slug %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Catálogo en PDF</a>
+            </div>
+        </div>
+        <div class="cat-qr">
+            <img src="{{ qr_img }}" alt="Código QR del catálogo" width="148" height="148">
+            <div class="cat-qr-botones">
+                <a class="btn btn-sm" href="{% url 'catalogo_qr' 'png' %}"><i class="bi bi-download"></i> PNG</a>
+                <a class="btn btn-sm" href="{% url 'catalogo_qr' 'svg' %}"><i class="bi bi-download"></i> SVG</a>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Analítica (últimos 30 días) -->
+<section class="stat-strip" aria-label="Últimos 30 días">
+    <div>
+        <span class="kpi-label">Vistas · 30 días</span>
+        <span class="kpi-value">{{ kpis.vistas }}</span>
+    </div>
+    <div>
+        <span class="kpi-label">Pedidos enviados por WhatsApp</span>
+        <span class="kpi-value">{{ kpis.envios }}</span>
+        {% if kpis.medidas or kpis.laser %}<span class="text-muted" style="font-size: 0.8125rem;">+ {{ kpis.medidas }} de medida especial · {{ kpis.laser }} de corte/grabado láser</span>{% endif %}
+    </div>
+    <div>
+        <span class="kpi-label">Más agregados al pedido</span>
+        {% if kpis.top %}
+        <ol class="cat-top">
+            {% for t in kpis.top %}<li><span>{{ t.nombre|truncatechars:30 }}</span><span class="text-num text-muted">{{ t.n }}</span></li>{% endfor %}
+        </ol>
+        {% else %}
+        <span class="text-muted" style="font-size: 0.875rem;">Aún no hay datos.</span>
+        {% endif %}
+    </div>
+</section>
+
+<nav class="config-tabs cat-tabs" aria-label="Apartados del catálogo" role="tablist">
+    <button type="button" class="chip {% if tab == 'productos' %}active{% endif %}" data-tab="productos" role="tab"><i class="bi bi-grid"></i> Productos</button>
+    <button type="button" class="chip {% if tab == 'personalizar' %}active{% endif %}" data-tab="personalizar" role="tab"><i class="bi bi-palette"></i> Personalizar</button>
+    <button type="button" class="chip {% if tab == 'vista-previa' %}active{% endif %}" data-tab="vista-previa" role="tab"><i class="bi bi-phone"></i> Vista previa</button>
+</nav>
+
+<!-- ── Productos ── -->
+<section class="cat-panel" data-panel="productos" {% if tab != 'productos' %}hidden{% endif %}>
+    <div class="card">
+        <div class="card-body cat-filtros">
+            <label class="search-field" style="flex: 1 1 260px;">
+                <i class="bi bi-search"></i>
+                <input type="search" class="form-control" id="catBuscar" placeholder="Buscar por nombre o código" aria-label="Buscar producto">
+            </label>
+            <select class="form-select" id="catCategoria" aria-label="Filtrar por categoría" style="flex: 0 1 220px;">
+                <option value="">Todas las categorías</option>
+                {% for c in categorias %}<option value="{{ c.pk }}">{{ c.nombre }}</option>{% endfor %}
+                <option value="sin">Sin categoría</option>
+            </select>
+            <div class="cat-pildoras" role="group" aria-label="Filtrar">
+                <button type="button" class="chip active" data-filtro="todos">Todos <span class="n" data-conteo="todos">{{ conteos.todos }}</span></button>
+                <button type="button" class="chip" data-filtro="publicados">Publicados <span class="n" data-conteo="publicados">{{ conteos.publicados }}</span></button>
+                <button type="button" class="chip" data-filtro="ocultos">Ocultos <span class="n" data-conteo="ocultos">{{ conteos.ocultos }}</span></button>
+                <button type="button" class="chip" data-filtro="destacados">Destacados <span class="n" data-conteo="destacados">{{ conteos.destacados }}</span></button>
+            </div>
+        </div>
+
+        {% if filas %}
+        <div class="table-responsive">
+            <table class="table cat-tabla" id="catTabla">
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th class="hide-mobile">Precio POS</th>
+                        <th>Precio catálogo</th>
+                        <th class="hide-mobile">Etiqueta</th>
+                        <th style="text-align: center;">Visible</th>
+                        <th style="text-align: center;">Destacar</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for x in filas %}
+                    <tr data-id="{{ x.p.pk }}" data-url="{% url 'catalogo_producto_guardar' x.p.pk %}"
+                        data-publicado="{{ x.publicado|yesno:'1,0' }}" data-destacado="{{ x.destacado|yesno:'1,0' }}"
+                        data-categoria="{{ x.f.categoria_id|default:'' }}"
+                        data-busqueda="{{ x.p.nombre|default:''|lower }} {{ x.f.sku|default:''|lower }}">
+                        <td>
+                            <div class="cat-prod">
+                                {% if x.p.foto %}<img class="thumb" src="/media/{{ x.p.foto }}" alt="" loading="lazy">{% else %}<span class="thumb"><i class="bi bi-image"></i></span>{% endif %}
+                                <span class="cat-prod-texto">
+                                    <strong>{{ x.p.nombre|default:"Sin nombre" }}</strong>
+                                    <span class="text-muted">{% if x.f.sku %}{{ x.f.sku }} · {% endif %}<span data-cat-nombre>{{ x.f.categoria.nombre|default:"Sin categoría" }}</span></span>
+                                </span>
+                            </div>
+                        </td>
+                        <td class="hide-mobile text-num text-muted">{% if x.p.precio_fijo is not None %}${{ x.p.precio_fijo|floatformat:2 }}{% else %}Por medida{% endif %}</td>
+                        <td>
+                            <input type="number" class="form-control form-control-sm cat-precio" min="0" step="0.01" inputmode="decimal"
+                                   value="{% if x.f.precio_catalogo is not None %}{{ x.f.precio_catalogo|stringformat:'s' }}{% endif %}"
+                                   placeholder="{% if x.p.precio_fijo is not None %}{{ x.p.precio_fijo|stringformat:'s' }}{% else %}Cotizar{% endif %}"
+                                   aria-label="Precio de catálogo de {{ x.p.nombre }}" data-campo="precio_catalogo">
+                            <span class="cat-modo" data-modo>{% if x.modo == 'desde' %}Se ve "Desde"{% elif x.modo == 'cotizar' %}Se ve "A cotizar"{% endif %}</span>
+                        </td>
+                        <td class="hide-mobile">
+                            <select class="form-select form-select-sm" data-campo="etiqueta" aria-label="Etiqueta de {{ x.p.nombre }}">
+                                {% for valor, nombre in etiquetas %}<option value="{{ valor }}" {% if x.f.etiqueta == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                            </select>
+                        </td>
+                        <td style="text-align: center;">
+                            <div class="form-check form-switch" style="display: inline-block; margin: 0;">
+                                <input class="form-check-input" type="checkbox" role="switch" data-campo="publicado" {% if x.publicado %}checked{% endif %} aria-label="Mostrar {{ x.p.nombre }} en el catálogo">
+                            </div>
+                        </td>
+                        <td style="text-align: center;">
+                            <button type="button" class="btn btn-sm btn-icon cat-estrella {% if x.destacado %}activa{% endif %}" data-campo="destacado" aria-pressed="{{ x.destacado|yesno:'true,false' }}" aria-label="Destacar {{ x.p.nombre }}">
+                                <i class="bi {% if x.destacado %}bi-star-fill{% else %}bi-star{% endif %}"></i>
+                            </button>
+                        </td>
+                        <td style="text-align: right;">
+                            <button type="button" class="btn btn-sm" data-ficha data-nombre="{{ x.p.nombre|default:'Sin nombre' }}"><i class="bi bi-card-text"></i><span class="hide-mobile"> Ficha</span></button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="empty-state" id="catVacio" hidden>Ningún producto coincide con el filtro.</p>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-box"></i><p class="empty-title">Aún no hay productos</p><p>Créalos en <a href="{% url 'lista_productos' %}">Productos</a> y aquí eliges cuáles se muestran.</p></div>
+        {% endif %}
+    </div>
+</section>
+
+<!-- ── Personalizar ── -->
+<section class="cat-panel" data-panel="personalizar" {% if tab != 'personalizar' %}hidden{% endif %}>
+    <div class="pos-layout">
+        <form method="POST" enctype="multipart/form-data" class="pos-main" style="flex-basis: 560px;">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="personalizar">
+
+            <section class="card">
+                <div class="card-header"><span class="card-title-row"><i class="bi bi-gem" style="color: var(--clr-text-muted);"></i>Marca</span></div>
+                <div class="card-body config-grid">
+                    <div class="config-ancho cat-logo">
+                        <img src="{{ logo_url }}" alt="Logo actual" width="72" height="72">
+                        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+                            <label class="form-label" for="cat_logo" style="margin: 0;">Logo</label>
+                            <input type="file" class="form-control form-control-sm" id="cat_logo" name="logo" accept="image/png,image/jpeg,image/webp">
+                            {% if cfg.logo %}<label class="form-check" style="margin: 0;"><input class="form-check-input" type="checkbox" name="quitar_logo"> <span class="form-check-label">Usar el logo de siempre</span></label>{% else %}<span class="form-text">Si no subes uno, se usa el logo de Acrylitec.</span>{% endif %}
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label" for="cat_titulo">Título del catálogo</label>
+                        <input type="text" class="form-control" id="cat_titulo" name="titulo" value="{{ cfg.titulo }}" maxlength="80" required>
+                    </div>
+                    <div>
+                        <label class="form-label" for="cat_slug">Dirección</label>
+                        <div class="input-group">
+                            <span class="input-group-text">/catalogo/</span>
+                            <input type="text" class="form-control" id="cat_slug" name="slug" value="{{ cfg.slug }}" maxlength="40" pattern="[a-z0-9-]+" autocapitalize="none" spellcheck="false" required>
+                        </div>
+                        <span class="form-text">Si la cambias, el QR impreso anterior deja de funcionar.</span>
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_descripcion">Descripción breve</label>
+                        <input type="text" class="form-control" id="cat_descripcion" name="descripcion" value="{{ cfg.descripcion }}" maxlength="240">
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_banner">Aviso destacado (banner)</label>
+                        <input type="text" class="form-control" id="cat_banner" name="banner" value="{{ cfg.banner }}" maxlength="160" placeholder="Ej. Envíos a todo México · Mayoreo con factura">
+                        <span class="form-text">Vacío = no aparece.</span>
+                    </div>
+                    <div class="config-ancho">
+                        <span class="form-label">Color de acento</span>
+                        <div class="cat-acentos">
+                            {% for valor, nombre in acentos %}
+                            <label class="cat-acento cat-acento--{{ valor }}">
+                                <input type="radio" name="acento" value="{{ valor }}" {% if cfg.acento == valor %}checked{% endif %}>
+                                <span class="cat-acento-muestra" aria-hidden="true"></span>{{ nombre }}
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <span class="card-title-row"><i class="bi bi-whatsapp" style="color: var(--clr-text-muted);"></i>WhatsApp y mensaje</span>
+                </div>
+                <div class="card-body config-grid">
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_whatsapp">Número que recibe los pedidos</label>
+                        <input type="tel" class="form-control" id="cat_whatsapp" name="whatsapp" value="{{ cfg.whatsapp }}" maxlength="40" placeholder="+52 55 1234 5678" inputmode="tel">
+                        <span class="form-text">{% if whatsapp_del_ticket %}Vacío: se usa el del ticket ({{ whatsapp_efectivo }}).{% elif whatsapp_efectivo %}Los pedidos llegan a {{ whatsapp_efectivo }}.{% else %}10 dígitos; si es de otro país, con su código.{% endif %}</span>
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_plantilla">Plantilla del mensaje</label>
+                        <div class="cat-variables" aria-label="Variables">
+                            {% for v in variables %}<button type="button" class="chip" data-variable="{{ v }}">{{ v }}</button>{% endfor %}
+                        </div>
+                        <textarea class="form-control cat-plantilla" id="cat_plantilla" name="plantilla_mensaje" rows="9" maxlength="1500">{{ cfg.plantilla_mensaje }}</textarea>
+                        <span class="form-text">Toca una variable para insertarla donde está el cursor. Vacío = mensaje sugerido.</span>
+                    </div>
+                    <div>
+                        <label class="form-label" for="cat_horario">Horario de atención</label>
+                        <input type="text" class="form-control" id="cat_horario" name="horario" value="{{ cfg.horario }}" maxlength="120" placeholder="Lun a vie 10:00–19:00 · Sáb 10:00–14:00">
+                    </div>
+                    <div>
+                        <label class="form-label" for="cat_entrega">Tiempo de entrega estimado</label>
+                        <input type="text" class="form-control" id="cat_entrega" name="tiempo_entrega" value="{{ cfg.tiempo_entrega }}" maxlength="120">
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_anticipo">Aviso de anticipo</label>
+                        <input type="text" class="form-control" id="cat_anticipo" name="aviso_anticipo" value="{{ cfg.aviso_anticipo }}" maxlength="160">
+                        <span class="form-text">Sale debajo de la fabricación estimada, en el catálogo, en el pedido y en el PDF. Vacío = no aparece.</span>
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_compartir">Mensaje para compartir el catálogo</label>
+                        <input type="text" class="form-control" id="cat_compartir" name="mensaje_compartir" value="{{ cfg.mensaje_compartir }}" maxlength="240">
+                        <span class="form-text">Se envía junto con el enlace en "Compartir por WhatsApp".</span>
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_mantenimiento">Mensaje con el catálogo apagado</label>
+                        <input type="text" class="form-control" id="cat_mantenimiento" name="mensaje_mantenimiento" value="{{ cfg.mensaje_mantenimiento }}" maxlength="240">
+                    </div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <span class="card-title-row"><i class="bi bi-lightning-charge" style="color: var(--clr-text-muted);"></i>Servicio de corte y grabado láser</span>
+                    <span class="card-hint">se cotiza por WhatsApp</span>
+                </div>
+                <div class="card-body config-grid">
+                    <div class="form-check form-switch config-ancho" style="margin: 0;">
+                        <input class="form-check-input" type="checkbox" role="switch" id="cat_mostrar_laser" name="mostrar_laser" {% if cfg.mostrar_laser %}checked{% endif %}>
+                        <label class="form-check-label" for="cat_mostrar_laser">Mostrar el servicio en el catálogo</label>
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_laser_titulo">Título</label>
+                        <input type="text" class="form-control" id="cat_laser_titulo" name="laser_titulo" value="{{ cfg.laser_titulo }}" maxlength="80">
+                    </div>
+                    <div class="config-ancho">
+                        <label class="form-label" for="cat_laser_texto">Descripción</label>
+                        <textarea class="form-control" id="cat_laser_texto" name="laser_texto" rows="3" maxlength="300">{{ cfg.laser_texto }}</textarea>
+                        <span class="form-text">Aparece en una tarjeta al final del catálogo, junto a "¿Necesitas otra medida?", con el botón "Cotizar por WhatsApp", que abre un formulario corto (servicio, material, medidas, cantidad y descripción).</span>
+                    </div>
+                </div>
+            </section>
+
+            <div style="display: flex; justify-content: flex-end;">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar cambios</button>
+            </div>
+        </form>
+
+        <aside class="pos-main" style="flex-basis: 380px; display: flex; flex-direction: column; gap: 16px;">
+            <section class="card">
+                <div class="card-header">
+                    <span class="card-title-row"><i class="bi bi-tags" style="color: var(--clr-text-muted);"></i>Categorías</span>
+                </div>
+                <div class="card-body cat-lista">
+                    {% for c in categorias %}
+                    <form method="POST" class="cat-lista-fila">
+                        {% csrf_token %}
+                        <input type="hidden" name="id" value="{{ c.pk }}">
+                        <input type="text" class="form-control form-control-sm" name="nombre" value="{{ c.nombre }}" maxlength="60" aria-label="Nombre de la categoría" required>
+                        <button type="submit" class="btn btn-sm btn-icon" name="accion" value="categoria_guardar" aria-label="Guardar {{ c.nombre }}"><i class="bi bi-check-lg"></i></button>
+                        <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="categoria_borrar" data-confirmar aria-label="Eliminar {{ c.nombre }}"><i class="bi bi-trash"></i></button>
+                    </form>
+                    {% empty %}
+                    <p class="text-muted" style="margin: 0;">Sin categorías.</p>
+                    {% endfor %}
+                    <form method="POST" class="cat-lista-fila cat-lista-nueva">
+                        {% csrf_token %}
+                        <input type="text" class="form-control form-control-sm" name="nombre" maxlength="60" placeholder="Nueva categoría" aria-label="Nueva categoría" required>
+                        <button type="submit" class="btn btn-sm" name="accion" value="categoria_nueva"><i class="bi bi-plus-lg"></i> Agregar</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <span class="card-title-row"><i class="bi bi-droplet-half" style="color: var(--clr-text-muted);"></i>Colores y acabados</span>
+                </div>
+                <div class="card-body cat-lista">
+                    {% for v in colores %}
+                    <form method="POST" class="cat-lista-fila">
+                        {% csrf_token %}
+                        <input type="hidden" name="id" value="{{ v.pk }}">
+                        <input type="text" class="form-control form-control-sm" name="nombre" value="{{ v.nombre }}" maxlength="60" aria-label="Nombre del color" required>
+                        <label class="cat-activo" title="Disponible"><input class="form-check-input" type="checkbox" name="activo" {% if v.activo %}checked{% endif %} aria-label="Disponible"></label>
+                        <button type="submit" class="btn btn-sm btn-icon" name="accion" value="variante_guardar" aria-label="Guardar {{ v.nombre }}"><i class="bi bi-check-lg"></i></button>
+                        <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="variante_borrar" data-confirmar aria-label="Eliminar {{ v.nombre }}"><i class="bi bi-trash"></i></button>
+                    </form>
+                    {% endfor %}
+                    <form method="POST" class="cat-lista-fila cat-lista-nueva">
+                        {% csrf_token %}
+                        <input type="hidden" name="tipo" value="color">
+                        <input type="text" class="form-control form-control-sm" name="nombre" maxlength="60" placeholder="Nuevo color o acabado" aria-label="Nuevo color" required>
+                        <button type="submit" class="btn btn-sm" name="accion" value="variante_nueva"><i class="bi bi-plus-lg"></i> Agregar</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <span class="card-title-row"><i class="bi bi-layers" style="color: var(--clr-text-muted);"></i>Espesores</span>
+                    <span class="card-hint">ajuste por pieza</span>
+                </div>
+                <div class="card-body cat-lista">
+                    {% for v in espesores %}
+                    <form method="POST" class="cat-lista-fila">
+                        {% csrf_token %}
+                        <input type="hidden" name="id" value="{{ v.pk }}">
+                        <input type="text" class="form-control form-control-sm" name="nombre" value="{{ v.nombre }}" maxlength="60" aria-label="Nombre del espesor" required>
+                        <div class="input-group input-group-sm cat-ajuste">
+                            <span class="input-group-text">+$</span>
+                            <input type="number" class="form-control" name="ajuste_precio" value="{{ v.ajuste_precio|stringformat:'s' }}" min="0" step="0.01" aria-label="Ajuste de precio">
+                        </div>
+                        <label class="cat-activo" title="Disponible"><input class="form-check-input" type="checkbox" name="activo" {% if v.activo %}checked{% endif %} aria-label="Disponible"></label>
+                        <button type="submit" class="btn btn-sm btn-icon" name="accion" value="variante_guardar" aria-label="Guardar {{ v.nombre }}"><i class="bi bi-check-lg"></i></button>
+                        <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="variante_borrar" data-confirmar aria-label="Eliminar {{ v.nombre }}"><i class="bi bi-trash"></i></button>
+                    </form>
+                    {% endfor %}
+                    <form method="POST" class="cat-lista-fila cat-lista-nueva">
+                        {% csrf_token %}
+                        <input type="hidden" name="tipo" value="espesor">
+                        <input type="text" class="form-control form-control-sm" name="nombre" maxlength="60" placeholder="Ej. 9 mm" aria-label="Nuevo espesor" required>
+                        <div class="input-group input-group-sm cat-ajuste">
+                            <span class="input-group-text">+$</span>
+                            <input type="number" class="form-control" name="ajuste_precio" value="0" min="0" step="0.01" aria-label="Ajuste de precio">
+                        </div>
+                        <button type="submit" class="btn btn-sm" name="accion" value="variante_nueva"><i class="bi bi-plus-lg"></i></button>
+                    </form>
+                    <span class="form-text">El ajuste se suma al precio por pieza cuando el cliente elige ese espesor. La casilla indica si está disponible.</span>
+                </div>
+            </section>
+        </aside>
+    </div>
+</section>
+
+<!-- ── Vista previa ── -->
+<section class="cat-panel" data-panel="vista-previa" {% if tab != 'vista-previa' %}hidden{% endif %}>
+    <div class="card config-preview">
+        <div class="card-header">
+            <span class="card-title-row"><i class="bi bi-eye" style="color: var(--clr-text-muted);"></i>Vista previa</span>
+            <div class="cat-dispositivos" role="group" aria-label="Tamaño de la vista previa">
+                <button type="button" class="chip active" data-dispositivo="movil"><i class="bi bi-phone"></i> Móvil</button>
+                <button type="button" class="chip" data-dispositivo="escritorio"><i class="bi bi-laptop"></i> Escritorio</button>
+            </div>
+        </div>
+        <div class="cat-preview-marco" data-marco="movil">
+            <iframe title="Vista previa del catálogo" data-src="{% url 'catalogo_publico' cfg.slug %}?vista_previa=1" id="catPreview"></iframe>
+        </div>
+        <p class="form-text" style="padding: 0 16px 14px; margin: 0;">La vista previa se ve aunque el catálogo esté apagado y no cuenta como visita. Los pedidos de prueba abren WhatsApp de verdad.</p>
+    </div>
+</section>
+
+<!-- Ficha del producto -->
+<div class="modal fade" id="modalFicha" tabindex="-1" aria-labelledby="modalFichaTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" id="formFicha">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="modalFichaTitulo">Ficha del producto</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body config-grid">
+                <div>
+                    <label class="form-label" for="ficha_categoria">Categoría</label>
+                    <select class="form-select" id="ficha_categoria" name="categoria">
+                        <option value="">Sin categoría</option>
+                        {% for c in categorias %}<option value="{{ c.pk }}">{{ c.nombre }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="ficha_sku">Código / SKU</label>
+                    <input type="text" class="form-control" id="ficha_sku" name="sku" maxlength="40">
+                </div>
+                <div class="config-ancho">
+                    <label class="form-label" for="ficha_medidas">Medidas</label>
+                    <input type="text" class="form-control" id="ficha_medidas" name="medidas" maxlength="80" placeholder="Ej. 20 × 20 × 25 cm">
+                </div>
+                <div class="config-ancho">
+                    <label class="form-label" for="ficha_descripcion">Descripción para el cliente</label>
+                    <textarea class="form-control" id="ficha_descripcion" name="descripcion" rows="3" maxlength="1000"></textarea>
+                </div>
+                <fieldset class="config-ancho">
+                    <legend class="form-label">Colores y acabados disponibles</legend>
+                    <div class="cat-casillas">
+                        {% for v in colores %}<label class="form-check"><input class="form-check-input" type="checkbox" name="variantes" value="{{ v.pk }}"> <span class="form-check-label">{{ v.nombre }}{% if not v.activo %} <em class="text-muted">(no disponible)</em>{% endif %}</span></label>{% empty %}<span class="text-muted">Agrégalos en Personalizar.</span>{% endfor %}
+                    </div>
+                </fieldset>
+                <fieldset class="config-ancho">
+                    <legend class="form-label">Espesores disponibles</legend>
+                    <div class="cat-casillas">
+                        {% for v in espesores %}<label class="form-check"><input class="form-check-input" type="checkbox" name="variantes" value="{{ v.pk }}"> <span class="form-check-label">{{ v.nombre }}{% if v.ajuste_precio %} <span class="text-muted">+${{ v.ajuste_precio|floatformat:2 }}</span>{% endif %}{% if not v.activo %} <em class="text-muted">(no disponible)</em>{% endif %}</span></label>{% empty %}<span class="text-muted">Agrégalos en Personalizar.</span>{% endfor %}
+                    </div>
+                </fieldset>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar ficha</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{{ fichas_json|json_script:"catFichas" }}
+<script src="{% static 'gestion/js/catalogo-admin.js' %}"></script>
+{% endblock %}
