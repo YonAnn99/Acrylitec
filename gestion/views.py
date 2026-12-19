@@ -233,11 +233,18 @@ def login_view(request):
          else:
              return redirect('lista_ventas')
     if request.method == 'POST':
-        username = request.POST.get('username')
+        username = (request.POST.get('username') or '').strip()
         password = request.POST.get('password')
         user = authenticate(request, username=username, password=password)
+        if user is None and '@' in username:
+            # También se puede entrar con el correo, si es de un solo usuario
+            cuentas = list(User.objects.filter(email__iexact=username)[:2])
+            if len(cuentas) == 1:
+                user = authenticate(request, username=cuentas[0].username, password=password)
         if user:
             login(request, user)
+            if not request.POST.get('recordar'):
+                request.session.set_expiry(0)  # la sesión termina al cerrar el navegador
             if puede(user, 'ver_dashboard'):
                 return redirect('dashboard')
             else:
@@ -245,7 +252,11 @@ def login_view(request):
         # Antes el mensaje se asignaba al abrir la página (GET) y nunca al fallar
         error = 'Usuario o contraseña incorrectos.'
 
-    return render(request, 'gestion/login.html', {'error': error})
+    return render(request, 'gestion/login.html', {
+        'error': error,
+        'usuario': (request.POST.get('username') or '').strip()[:150] if request.method == 'POST' else '',
+        'anio': timezone.localdate().year,
+    })
 
 def logout_view(request):
     logout(request)

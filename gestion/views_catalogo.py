@@ -35,7 +35,7 @@ solo_admin = user_passes_test(es_admin, login_url='/sin-permiso/')
 VARIABLES_MENSAJE = ['{nombre_cliente}', '{tipo_pedido}', '{lista_productos}', '{subtotal_estimado}', '{notas}']
 EVENTOS_PUBLICOS = ('agregar', 'envio', 'medida', 'laser')
 TOPE_EVENTOS_SESION = 100
-TABS = ('productos', 'personalizar', 'vista-previa')
+TABS = ('productos', 'personalizar')  # la vista previa va siempre al lado
 
 
 # ── Ayudantes ───────────────────────────────────────────────
@@ -120,6 +120,10 @@ def _productos_publicos():
               .prefetch_related('variantes')
               .order_by('-destacado', 'producto__nombre'))
     etiquetas = dict(ProductoCatalogo.ETIQUETAS)
+    # Popularidad = veces que se agregó al pedido en los últimos 90 días (para "Ordenar por")
+    desde = timezone.now() - timedelta(days=90)
+    popularidad = dict(EventoCatalogo.objects.filter(tipo='agregar', creado_en__gte=desde, producto__isnull=False)
+                       .values_list('producto').annotate(n=Count('id')))
     datos = []
     for f in fichas:
         p = f.producto
@@ -136,6 +140,7 @@ def _productos_publicos():
             'categoria_nombre': f.categoria.nombre if f.categoria else '',
             'etiqueta': etiquetas.get(f.etiqueta, '') if f.etiqueta else '',
             'destacado': f.destacado,
+            'popularidad': popularidad.get(p.pk, 0),
             'foto': f'/media/{p.foto}' if p.foto else '',
             'precio': str(precio) if precio is not None else None,
             'modo': modo,
@@ -227,6 +232,16 @@ def _ajuste(valor):
     return ajuste
 
 
+def _foto_categoria(request, cat):
+    """Guarda la foto subida para la categoría o la quita. Lanza ValueError si no es imagen."""
+    archivo = request.FILES.get('foto')
+    if archivo:
+        ext = _validar_imagen(archivo)
+        cat.foto = default_storage.save(f'catalogo/categorias/{uuid.uuid4().hex}{ext}', archivo)
+    elif request.POST.get('quitar_foto'):
+        cat.foto = ''
+
+
 def _guardar_listas(request):
     """Altas, cambios y bajas de categorías y variantes. Devuelve (mensaje, es_error)."""
     post = request.POST
@@ -236,15 +251,17 @@ def _guardar_listas(request):
         if accion == 'categoria_nueva':
             if not nombre:
                 return 'Escribe el nombre de la categoría.', True
-            orden = CategoriaCatalogo.objects.count()
-            CategoriaCatalogo.objects.create(nombre=nombre, orden=orden)
+            cat = CategoriaCatalogo(nombre=nombre, orden=CategoriaCatalogo.objects.count())
+            _foto_categoria(request, cat)
+            cat.save()
             return f'Categoría "{nombre}" agregada.', False
         if accion == 'categoria_guardar':
             cat = get_object_or_404(CategoriaCatalogo, pk=post.get('id'))
             if not nombre:
                 return 'La categoría necesita un nombre.', True
             cat.nombre = nombre
-            cat.save(update_fields=['nombre'])
+            _foto_categoria(request, cat)
+            cat.save(update_fields=['nombre', 'foto'])
             return 'Categoría guardada.', False
         if accion == 'categoria_borrar':
             cat = get_object_or_404(CategoriaCatalogo, pk=post.get('id'))
@@ -472,7 +489,14 @@ def catalogo_raiz(request):
 def _contexto_publico(request, cfg, vista_previa):
     productos = _productos_publicos()
     ids_cat = {p['categoria'] for p in productos if p['categoria']}
-    categorias = [{'id': c.pk, 'nombre': c.nombre} for c in CategoriaCatalogo.objects.filter(pk__in=ids_cat)]
+    # Foto del círculo: la de la categoría o, si no tiene, la del primer producto con foto
+    foto_producto = {}
+    for p in productos:
+        if p['categoria'] and p['foto']:
+            foto_producto.setdefault(p['categoria'], p['foto'])
+    categorias = [{'id': c.pk, 'nombre': c.nombre,
+                   'foto': f'/media/{c.foto}' if c.foto else foto_producto.get(c.pk, '')}
+                  for c in CategoriaCatalogo.objects.filter(pk__in=ids_cat)]
     generales = VarianteCatalogo.objects.filter(activo=True)
     whatsapp = _whatsapp_catalogo(cfg)
     return {

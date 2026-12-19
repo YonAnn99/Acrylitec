@@ -339,6 +339,8 @@ class ConfiguracionTicket(models.Model):
 class CategoriaCatalogo(models.Model):
     nombre = models.CharField(max_length=60)
     orden = models.PositiveIntegerField(default=0)
+    # Foto del círculo de la categoría (vacía = la del primer producto con foto)
+    foto = models.CharField(max_length=255, blank=True, default='')
 
     class Meta:
         db_table = 'catalogo_categoria'

@@ -20,43 +20,95 @@
 {% if vista_previa %}<div class="vp-aviso">Vista previa{% if not cfg.activo %} · el catálogo está apagado{% endif %}</div>{% endif %}
 
 <header class="cab">
-    <div class="cab-marca">
-        <img src="{{ logo_url }}" alt="" width="44" height="44">
-        <div>
-            <h1>{{ cfg.titulo }}</h1>
-            {% if cfg.descripcion %}<p>{{ cfg.descripcion }}</p>{% endif %}
+    <div class="cab-fila">
+        <div class="cab-marca">
+            <img src="{{ logo_url }}" alt="" width="52" height="52" data-vp-logo>
+            <div>
+                <h1 data-vp="titulo">{{ cfg.titulo }}</h1>
+                {% if cfg.descripcion or vista_previa %}<p data-vp="descripcion" {% if not cfg.descripcion %}hidden{% endif %}>{{ cfg.descripcion }}</p>{% endif %}
+            </div>
+        </div>
+        <div class="cab-lado">
+            <ul class="cab-estado">
+                <li><span class="punto-verde" aria-hidden="true"></span> Catálogo en línea (Público)</li>
+                {% if whatsapp %}<li><i class="bi bi-phone" aria-hidden="true"></i> Pedido directo por WhatsApp</li>{% endif %}
+            </ul>
+            <button type="button" class="mi-pedido" id="miPedido" aria-label="Ver mi pedido">
+                <span class="mi-pedido-icono"><i class="bi bi-cart3" aria-hidden="true"></i><span class="mi-pedido-n" id="miPedidoN" hidden>0</span></span>
+                <span class="mi-pedido-texto"><strong>Mi Pedido:</strong><span id="miPedidoResumen">Sin productos</span></span>
+            </button>
+            {% if whatsapp %}<a class="cab-wa" href="https://wa.me/{{ whatsapp }}" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp"><i class="bi bi-whatsapp" aria-hidden="true"></i></a>{% endif %}
         </div>
     </div>
-    {% if cfg.banner %}<p class="banner">{{ cfg.banner }}</p>{% endif %}
+    {% if cfg.banner or vista_previa %}<p class="banner" data-vp="banner" {% if not cfg.banner %}hidden{% endif %}>{{ cfg.banner }}</p>{% endif %}
 </header>
 
 <div class="barra">
-    <label class="buscador">
-        <i class="bi bi-search" aria-hidden="true"></i>
-        <input type="search" id="buscar" placeholder="Buscar productos" aria-label="Buscar productos" autocomplete="off">
-    </label>
-    <nav class="categorias" id="categorias" aria-label="Categorías"></nav>
+    <div class="barra-interior">
+        <div class="buscador">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" id="buscar" placeholder="Buscar productos, exhibidores, cajas, organizadores…" aria-label="Buscar productos" autocomplete="off">
+            <button type="button" class="btn-medida" data-abrir-medida><i class="bi bi-rulers" aria-hidden="true"></i><span>Cotizar Medida Especial</span></button>
+        </div>
+        <div class="barra-fila">
+            <nav class="categorias" id="categorias" aria-label="Categorías"></nav>
+            <label class="ordenar">
+                <span>Ordenar por:</span>
+                <select id="ordenar" data-ordenar aria-label="Ordenar productos">
+                    <option value="popularidad">Popularidad</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="nombre">Nombre (A–Z)</option>
+                </select>
+            </label>
+        </div>
+    </div>
 </div>
 
 <main class="contenido">
+    <!-- Solo celular: aviso de medidas especiales y categorías en círculos -->
+    <button type="button" class="promo-medida" data-abrir-medida>
+        <i class="bi bi-rulers promo-icono" aria-hidden="true"></i>
+        <span class="promo-texto"><strong>¿Necesitas medidas especiales?</strong><span>Diseñamos y fabricamos desde 1 pieza</span></span>
+        <span class="promo-cta"><i class="bi bi-arrow-right" aria-hidden="true"></i> Cotizar aquí</span>
+    </button>
+    <nav class="cat-circulos" id="catCirculos" aria-label="Categorías"></nav>
+
     <section id="seccionDestacados" class="seccion" hidden>
         <h2>Destacados</h2>
         <div class="rejilla" id="destacados"></div>
     </section>
     <section class="seccion">
-        <h2 id="tituloTodos">Todos los productos</h2>
+        <div class="titulo-seccion">
+            <h2 id="tituloTodos">Todos los productos</h2>
+            <p class="sub-seccion" id="subtituloTodos" hidden></p>
+        </div>
+        <div class="filtros-fila">
+            <button type="button" class="chip-filtro" id="abrirFiltros"><i class="bi bi-sliders" aria-hidden="true"></i> Filtros <span class="filtros-n" id="filtrosN" hidden></span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+            <label class="chip-filtro chip-select" id="chipEspesor" hidden>Espesor:
+                <select id="filtroEspesor" aria-label="Filtrar por espesor"><option value="">Todos</option></select>
+            </label>
+            <label class="chip-filtro chip-select solo-movil">Ordenar:
+                <select data-ordenar aria-label="Ordenar productos">
+                    <option value="popularidad">Popularidad</option>
+                    <option value="precio_asc">Precio: menor a mayor</option>
+                    <option value="precio_desc">Precio: mayor a menor</option>
+                    <option value="nombre">Nombre (A–Z)</option>
+                </select>
+            </label>
+        </div>
         <div class="rejilla" id="productos"></div>
         <p class="vacio" id="vacio" hidden>No encontramos productos con esa búsqueda.</p>
     </section>
 
 
     <div class="servicios">
-        {% if cfg.mostrar_laser %}
-        <section class="medida-cta servicio-laser" id="servicioLaser">
+        {% if cfg.mostrar_laser or vista_previa %}
+        <section class="medida-cta servicio-laser" id="servicioLaser" {% if not cfg.mostrar_laser %}hidden{% endif %}>
             <div>
                 <span class="servicio-eyebrow"><i class="bi bi-lightning-charge-fill"></i> Servicio</span>
-                <h2>{{ cfg.laser_titulo }}</h2>
-                {% if cfg.laser_texto %}<p>{{ cfg.laser_texto }}</p>{% endif %}
+                <h2 data-vp="laser_titulo">{{ cfg.laser_titulo }}</h2>
+                {% if cfg.laser_texto or vista_previa %}<p data-vp="laser_texto" {% if not cfg.laser_texto %}hidden{% endif %}>{{ cfg.laser_texto }}</p>{% endif %}
             </div>
             <button type="button" class="boton boton-sec" data-abrir-laser><i class="bi bi-whatsapp"></i> Cotizar por WhatsApp</button>
         </section>
@@ -71,21 +123,13 @@
     </div>
 
     <footer class="pie">
-        {% if cfg.tiempo_entrega %}<p><i class="bi bi-clock"></i> {{ cfg.tiempo_entrega }}</p>{% endif %}
-        {% if cfg.aviso_anticipo %}<p class="anticipo"><i class="bi bi-cash-coin"></i> {{ cfg.aviso_anticipo }}</p>{% endif %}
-        {% if cfg.horario %}<p><i class="bi bi-shop"></i> {{ cfg.horario }}</p>{% endif %}
+        {% if cfg.tiempo_entrega or vista_previa %}<p {% if not cfg.tiempo_entrega %}hidden{% endif %}><i class="bi bi-clock"></i> <span data-vp="tiempo_entrega">{{ cfg.tiempo_entrega }}</span></p>{% endif %}
+        {% if cfg.aviso_anticipo or vista_previa %}<p class="anticipo" {% if not cfg.aviso_anticipo %}hidden{% endif %}><i class="bi bi-cash-coin"></i> <span data-vp="aviso_anticipo">{{ cfg.aviso_anticipo }}</span></p>{% endif %}
+        {% if cfg.horario or vista_previa %}<p {% if not cfg.horario %}hidden{% endif %}><i class="bi bi-shop"></i> <span data-vp="horario">{{ cfg.horario }}</span></p>{% endif %}
         <p>Los precios son estimados; te confirmamos el total por WhatsApp. No se cobra en línea.</p>
         <a href="{% url 'catalogo_imprimir' cfg.slug %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Descargar catálogo en PDF</a>
     </footer>
 </main>
-
-<!-- Botón flotante del pedido -->
-<button type="button" class="carrito-flotante" id="abrirCarrito" hidden>
-    <i class="bi bi-bag"></i>
-    <span>Ver pedido</span>
-    <span class="carrito-n" id="carritoN">0</span>
-    <span class="carrito-total" id="carritoTotal"></span>
-</button>
 
 <div class="fondo" id="fondo" hidden></div>
 
@@ -153,11 +197,11 @@
         <label>Notas adicionales
             <textarea name="notas" rows="3" maxlength="600" placeholder="Ej. Con tapa abatible, requiere grabado de logo"></textarea>
         </label>
-        {% if cfg.tiempo_entrega or cfg.aviso_anticipo or cfg.horario %}
+        {% if cfg.tiempo_entrega or cfg.aviso_anticipo or cfg.horario or vista_previa %}
         <div class="info-entrega">
-            {% if cfg.tiempo_entrega %}<p><i class="bi bi-clock"></i> {{ cfg.tiempo_entrega }}</p>{% endif %}
-            {% if cfg.aviso_anticipo %}<p class="anticipo"><i class="bi bi-cash-coin"></i> {{ cfg.aviso_anticipo }}</p>{% endif %}
-            {% if cfg.horario %}<p><i class="bi bi-shop"></i> {{ cfg.horario }}</p>{% endif %}
+            {% if cfg.tiempo_entrega or vista_previa %}<p {% if not cfg.tiempo_entrega %}hidden{% endif %}><i class="bi bi-clock"></i> <span data-vp="tiempo_entrega">{{ cfg.tiempo_entrega }}</span></p>{% endif %}
+            {% if cfg.aviso_anticipo or vista_previa %}<p class="anticipo" {% if not cfg.aviso_anticipo %}hidden{% endif %}><i class="bi bi-cash-coin"></i> <span data-vp="aviso_anticipo">{{ cfg.aviso_anticipo }}</span></p>{% endif %}
+            {% if cfg.horario or vista_previa %}<p {% if not cfg.horario %}hidden{% endif %}><i class="bi bi-shop"></i> <span data-vp="horario">{{ cfg.horario }}</span></p>{% endif %}
         </div>
         {% endif %}
         <p class="error" id="errorPedido" hidden></p>
@@ -201,7 +245,7 @@
     </form>
 </section>
 
-{% if cfg.mostrar_laser %}
+{% if cfg.mostrar_laser or vista_previa %}
 <!-- Cotización de corte / grabado láser -->
 <section class="hoja" id="hojaLaser" role="dialog" aria-modal="true" aria-labelledby="laserTitulo" hidden>
     <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
@@ -238,6 +282,32 @@
     </form>
 </section>
 {% endif %}
+
+<!-- Filtros -->
+<section class="hoja" id="hojaFiltros" role="dialog" aria-modal="true" aria-labelledby="filtrosTitulo" hidden>
+    <button type="button" class="cerrar" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    <div class="formulario">
+        <h2 id="filtrosTitulo">Filtros</h2>
+        <fieldset class="filtro-grupo" id="filtroEtiquetas" hidden>
+            <legend class="opciones-titulo">Etiqueta</legend>
+            <div class="opciones-lista" id="listaEtiquetas"></div>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="soloPrecio"> <span>Solo productos con precio</span></label>
+        <div class="fila-2">
+            <button type="button" class="boton boton-sec boton-borde" id="limpiarFiltros">Limpiar</button>
+            <button type="button" class="boton" id="aplicarFiltros">Ver productos</button>
+        </div>
+    </div>
+</section>
+
+<!-- Botón del pedido: aparece al bajar, cuando ya no se ve el carrito de arriba -->
+<button type="button" class="barra-pedido" id="barraPedido" hidden>
+    <i class="bi bi-cart3" aria-hidden="true"></i>
+    <strong>Ver pedido</strong>
+    <span class="barra-pedido-sep" aria-hidden="true">·</span>
+    <span id="barraPedidoTexto"></span>
+    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+</button>
 
 <div class="aviso-flotante" id="aviso" role="status" aria-live="polite" hidden></div>
 

@@ -70,10 +70,11 @@
     </div>
 </section>
 
+<div class="cat-trabajo" data-tab="{{ tab }}">
+<div class="cat-editor">
 <nav class="config-tabs cat-tabs" aria-label="Apartados del catálogo" role="tablist">
     <button type="button" class="chip {% if tab == 'productos' %}active{% endif %}" data-tab="productos" role="tab"><i class="bi bi-grid"></i> Productos</button>
     <button type="button" class="chip {% if tab == 'personalizar' %}active{% endif %}" data-tab="personalizar" role="tab"><i class="bi bi-palette"></i> Personalizar</button>
-    <button type="button" class="chip {% if tab == 'vista-previa' %}active{% endif %}" data-tab="vista-previa" role="tab"><i class="bi bi-phone"></i> Vista previa</button>
 </nav>
 
 <!-- ── Productos ── -->
@@ -166,8 +167,8 @@
 
 <!-- ── Personalizar ── -->
 <section class="cat-panel" data-panel="personalizar" {% if tab != 'personalizar' %}hidden{% endif %}>
-    <div class="pos-layout">
-        <form method="POST" enctype="multipart/form-data" class="pos-main" style="flex-basis: 560px;">
+    <div class="cat-columna">
+        <form method="POST" enctype="multipart/form-data" class="cat-columna" id="catPersonalizar">
             {% csrf_token %}
             <input type="hidden" name="accion" value="personalizar">
 
@@ -287,25 +288,34 @@
             </div>
         </form>
 
-        <aside class="pos-main" style="flex-basis: 380px; display: flex; flex-direction: column; gap: 16px;">
+        <div class="cat-columna">
             <section class="card">
                 <div class="card-header">
                     <span class="card-title-row"><i class="bi bi-tags" style="color: var(--clr-text-muted);"></i>Categorías</span>
                 </div>
                 <div class="card-body cat-lista">
+                    <span class="form-text" style="margin: 0;">La foto sale en los círculos de categorías del celular. Sin foto se usa la del primer producto.</span>
                     {% for c in categorias %}
-                    <form method="POST" class="cat-lista-fila">
+                    <form method="POST" enctype="multipart/form-data" class="cat-lista-fila">
                         {% csrf_token %}
                         <input type="hidden" name="id" value="{{ c.pk }}">
+                        <label class="cat-foto" title="Foto de la categoría (se guarda al elegirla)">
+                            {% if c.foto %}<img src="/media/{{ c.foto }}" alt="">{% else %}<i class="bi bi-camera"></i>{% endif %}
+                            <input type="file" name="foto" accept="image/png,image/jpeg,image/webp" data-autoenviar aria-label="Foto de {{ c.nombre }}">
+                        </label>
                         <input type="text" class="form-control form-control-sm" name="nombre" value="{{ c.nombre }}" maxlength="60" aria-label="Nombre de la categoría" required>
-                        <button type="submit" class="btn btn-sm btn-icon" name="accion" value="categoria_guardar" aria-label="Guardar {{ c.nombre }}"><i class="bi bi-check-lg"></i></button>
+                        <button type="submit" class="btn btn-sm btn-icon" name="accion" value="categoria_guardar" data-guardar aria-label="Guardar {{ c.nombre }}"><i class="bi bi-check-lg"></i></button>
                         <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="categoria_borrar" data-confirmar aria-label="Eliminar {{ c.nombre }}"><i class="bi bi-trash"></i></button>
                     </form>
                     {% empty %}
                     <p class="text-muted" style="margin: 0;">Sin categorías.</p>
                     {% endfor %}
-                    <form method="POST" class="cat-lista-fila cat-lista-nueva">
+                    <form method="POST" enctype="multipart/form-data" class="cat-lista-fila cat-lista-nueva">
                         {% csrf_token %}
+                        <label class="cat-foto" title="Foto de la categoría">
+                            <i class="bi bi-camera"></i>
+                            <input type="file" name="foto" accept="image/png,image/jpeg,image/webp" aria-label="Foto de la nueva categoría">
+                        </label>
                         <input type="text" class="form-control form-control-sm" name="nombre" maxlength="60" placeholder="Nueva categoría" aria-label="Nueva categoría" required>
                         <button type="submit" class="btn btn-sm" name="accion" value="categoria_nueva"><i class="bi bi-plus-lg"></i> Agregar</button>
                     </form>
@@ -369,26 +379,33 @@
                     <span class="form-text">El ajuste se suma al precio por pieza cuando el cliente elige ese espesor. La casilla indica si está disponible.</span>
                 </div>
             </section>
-        </aside>
+        </div>
     </div>
 </section>
 
-<!-- ── Vista previa ── -->
-<section class="cat-panel" data-panel="vista-previa" {% if tab != 'vista-previa' %}hidden{% endif %}>
+</div>
+
+<!-- ── Vista previa (siempre al lado) ── -->
+<aside class="cat-vista" id="catVista" aria-label="Vista previa del catálogo">
     <div class="card config-preview">
         <div class="card-header">
-            <span class="card-title-row"><i class="bi bi-eye" style="color: var(--clr-text-muted);"></i>Vista previa</span>
+            <span class="card-title-row"><i class="bi bi-eye" style="color: var(--clr-text-muted);"></i>Vista previa <span class="cat-sin-guardar" id="catSinGuardar" hidden>Sin guardar</span></span>
             <div class="cat-dispositivos" role="group" aria-label="Tamaño de la vista previa">
-                <button type="button" class="chip active" data-dispositivo="movil"><i class="bi bi-phone"></i> Móvil</button>
-                <button type="button" class="chip" data-dispositivo="escritorio"><i class="bi bi-laptop"></i> Escritorio</button>
+                <button type="button" class="chip active" data-dispositivo="movil" aria-label="Móvil" title="Móvil"><i class="bi bi-phone"></i></button>
+                <button type="button" class="chip" data-dispositivo="escritorio" aria-label="Escritorio" title="Escritorio"><i class="bi bi-laptop"></i></button>
+                <button type="button" class="chip" id="catRecargar" aria-label="Recargar vista previa" title="Recargar"><i class="bi bi-arrow-clockwise"></i></button>
+                <button type="button" class="chip cat-vista-cerrar" id="catVistaCerrar" aria-label="Cerrar vista previa"><i class="bi bi-x-lg"></i></button>
             </div>
         </div>
         <div class="cat-preview-marco" data-marco="movil">
             <iframe title="Vista previa del catálogo" data-src="{% url 'catalogo_publico' cfg.slug %}?vista_previa=1" id="catPreview"></iframe>
         </div>
-        <p class="form-text" style="padding: 0 16px 14px; margin: 0;">La vista previa se ve aunque el catálogo esté apagado y no cuenta como visita. Los pedidos de prueba abren WhatsApp de verdad.</p>
+        <p class="form-text" style="padding: 0 16px 14px; margin: 0;">Los textos de Personalizar se ven aquí mientras escribes; se publican al guardar. La vista previa no cuenta como visita.</p>
     </div>
-</section>
+</aside>
+</div>
+<div class="cat-vista-fondo" id="catVistaFondo" hidden></div>
+<button type="button" class="btn btn-primary cat-vista-abrir" id="catVistaAbrir"><i class="bi bi-phone"></i> Vista previa</button>
 
 <!-- Ficha del producto -->
 <div class="modal fade" id="modalFicha" tabindex="-1" aria-labelledby="modalFichaTitulo" aria-hidden="true">

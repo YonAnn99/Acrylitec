@@ -19,14 +19,42 @@ document.addEventListener('DOMContentLoaded', function () {
             t.setAttribute('aria-selected', activa ? 'true' : 'false');
         });
         paneles.forEach(p => { p.hidden = p.dataset.panel !== nombre; });
-        if (nombre === 'vista-previa' && preview && !preview.src) preview.src = preview.dataset.src;
+        // La vista previa solo acompaña a Personalizar; Productos usa todo el ancho
+        const trabajo = document.querySelector('.cat-trabajo');
+        if (trabajo) trabajo.dataset.tab = nombre;
+        document.body.classList.remove('cat-vista-abierta');
+        const fondoVista = document.getElementById('catVistaFondo');
+        if (fondoVista) fondoVista.hidden = true;
+        if (nombre === 'personalizar') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
         const url = new URL(location.href);
         url.searchParams.set('tab', nombre);
         history.replaceState(null, '', url);
     }
     tabs.forEach(t => t.addEventListener('click', () => mostrarTab(t.dataset.tab)));
-    const inicial = document.querySelector('.cat-tabs .chip.active');
-    if (inicial && inicial.dataset.tab === 'vista-previa') mostrarTab('vista-previa');
+
+    // ── Vista previa al lado ──
+    const docVista = () => { try { return preview.contentDocument; } catch (e) { return null; } };
+    let scrollVista = 0;
+    let esperaRecarga = null;
+    function recargarVista() {
+        if (!preview) return;
+        try { scrollVista = preview.contentWindow.scrollY; } catch (e) { scrollVista = 0; }
+        preview.src = preview.dataset.src;
+    }
+    // Después de guardar un producto: espera un poco para juntar varios cambios seguidos
+    function recargarLuego() {
+        clearTimeout(esperaRecarga);
+        esperaRecarga = setTimeout(recargarVista, 600);
+    }
+    if (preview) {
+        preview.addEventListener('load', () => {
+            try { if (scrollVista) preview.contentWindow.scrollTo(0, scrollVista); } catch (e) { /* nada */ }
+            aplicarBorrador();
+        });
+        preview.src = preview.dataset.src;
+    }
+    const btnRecargar = document.getElementById('catRecargar');
+    if (btnRecargar) btnRecargar.addEventListener('click', recargarVista);
 
     // ── Estado (en línea / apagado) ──
     const tarjeta = document.querySelector('.cat-estado');
@@ -87,6 +115,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (modo) modo.textContent = j.modo === 'desde' ? 'Se ve "Desde"' : (j.modo === 'cotizar' ? 'Se ve "A cotizar"' : '');
         contar();
         filtrar();
+        recargarLuego();
         return j;
     }
 
@@ -223,6 +252,22 @@ document.addEventListener('DOMContentLoaded', function () {
         plantilla.setSelectionRange(ini + v.length, ini + v.length);
     }));
 
+    // ── Foto de categoría: se guarda al elegirla ──
+    document.querySelectorAll('[data-autoenviar]').forEach(input => input.addEventListener('change', () => {
+        if (!input.files.length) return;
+        const form = input.closest('form');
+        form.requestSubmit(form.querySelector('[data-guardar]'));
+    }));
+    // Vista previa de la foto en la categoría nueva
+    document.querySelectorAll('.cat-lista-nueva .cat-foto input').forEach(input => input.addEventListener('change', () => {
+        const label = input.closest('.cat-foto');
+        const viejo = label.querySelector('img, i');
+        if (!input.files.length || !viejo) return;
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(input.files[0]); img.alt = '';
+        viejo.replaceWith(img);
+    }));
+
     // ── Eliminar en dos toques (sin ventanas emergentes) ──
     document.querySelectorAll('[data-confirmar]').forEach(b => b.addEventListener('click', (ev) => {
         if (b.dataset.listo === '1') return;
@@ -237,10 +282,86 @@ document.addEventListener('DOMContentLoaded', function () {
         }, 4000);
     }));
 
+    // ── Personalizar: los cambios se ven en la vista previa mientras se escribe ──
+    const personalizar = document.getElementById('catPersonalizar');
+    const sinGuardar = document.getElementById('catSinGuardar');
+    const TEXTOS = ['titulo', 'descripcion', 'banner', 'laser_titulo', 'laser_texto', 'tiempo_entrega', 'aviso_anticipo', 'horario'];
+    let hayBorrador = false;
+    let logoBorrador = null;
+    function aplicarBorrador() {
+        const d = docVista();
+        if (!hayBorrador || !personalizar || !d || !d.body) return;
+        TEXTOS.forEach(nombre => {
+            const campo = personalizar.elements[nombre];
+            if (!campo) return;
+            const valor = campo.value.trim();
+            d.querySelectorAll(`[data-vp="${nombre}"]`).forEach(el => {
+                el.textContent = valor;
+                // En el pie y el carrito el texto va dentro de un <p> con ícono
+                const caja = el.tagName === 'SPAN' ? el.parentElement : el;
+                if (nombre !== 'titulo' && nombre !== 'laser_titulo') caja.hidden = !valor;
+            });
+        });
+        const acento = personalizar.querySelector('input[name=acento]:checked');
+        if (acento) {
+            [...d.body.classList].filter(c => c.startsWith('acento-')).forEach(c => d.body.classList.remove(c));
+            d.body.classList.add('acento-' + acento.value);
+        }
+        const laser = personalizar.elements.mostrar_laser;
+        const tarjetaLaser = d.getElementById('servicioLaser');
+        if (laser && tarjetaLaser) tarjetaLaser.hidden = !laser.checked;
+        const logo = d.querySelector('[data-vp-logo]');
+        if (logo && logoBorrador) logo.src = logoBorrador;
+        if (d.title !== undefined && personalizar.elements.titulo) d.title = personalizar.elements.titulo.value;
+    }
+    if (personalizar) {
+        const alCambiar = (ev) => {
+            if (ev.target.name === 'logo') {
+                if (logoBorrador) URL.revokeObjectURL(logoBorrador);
+                logoBorrador = ev.target.files.length ? URL.createObjectURL(ev.target.files[0]) : null;
+            }
+            hayBorrador = true;
+            if (sinGuardar) sinGuardar.hidden = false;
+            aplicarBorrador();
+        };
+        personalizar.addEventListener('input', alCambiar);
+        personalizar.addEventListener('change', alCambiar);
+    }
+
     // ── Vista previa: móvil / escritorio ──
     const marco = document.querySelector('.cat-preview-marco');
+    function escalar() {
+        if (!marco || !preview) return;
+        if (marco.dataset.marco === 'escritorio') {
+            const ancho = marco.clientWidth - 32;
+            const escala = Math.min(1, ancho / 1280);
+            preview.style.transform = `scale(${escala})`;
+            preview.style.height = `${(marco.clientHeight - 32) / escala}px`;
+        } else {
+            preview.style.transform = '';
+            preview.style.height = '';
+        }
+    }
     document.querySelectorAll('[data-dispositivo]').forEach(b => b.addEventListener('click', () => {
         marco.dataset.marco = b.dataset.dispositivo;
         document.querySelectorAll('[data-dispositivo]').forEach(x => x.classList.toggle('active', x === b));
+        escalar();
     }));
+    window.addEventListener('resize', escalar);
+
+    // ── Pantallas angostas: la vista previa se abre como panel ──
+    const vista = document.getElementById('catVista');
+    const fondo = document.getElementById('catVistaFondo');
+    const abrirVista = document.getElementById('catVistaAbrir');
+    const cerrarVista = () => { document.body.classList.remove('cat-vista-abierta'); if (fondo) fondo.hidden = true; };
+    if (abrirVista && vista) {
+        abrirVista.addEventListener('click', () => {
+            document.body.classList.add('cat-vista-abierta');
+            fondo.hidden = false;
+            escalar();
+        });
+        fondo.addEventListener('click', cerrarVista);
+        document.getElementById('catVistaCerrar').addEventListener('click', cerrarVista);
+        document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarVista(); });
+    }
 });

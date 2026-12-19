@@ -5,96 +5,160 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#F7F6F3">
-    <title>Acrylitec — Acceso</title>
-    {% include 'gestion/_theme_init.html' %}
+    <meta name="theme-color" content="#0B0D10">
+    <meta name="color-scheme" content="dark">
+    <title>Acrylitec — Gestión — Acceso</title>
     <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" href="{% static 'gestion/img/pwa/apple-touch-icon.png' %}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Acrylitec">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="{% static 'gestion/css/main.css' %}" rel="stylesheet">
+    <link href="{% static 'gestion/css/login.css' %}" rel="stylesheet">
 </head>
 
-<body>
-    <div class="login-page">
-        <section class="login-art" aria-hidden="true">
-            <div class="login-art-brand rv" style="--i: 0;">
-                <span class="sidebar-logo" style="width: 40px; height: 40px;"><img src="{% static 'gestion/img/logo_acrylitec.png' %}" alt=""></span>
-                <span class="login-art-name">Acrylitec</span>
-            </div>
+<body class="acceso">
+    <!-- Fondo de plano técnico -->
+    <div class="acceso-plano" aria-hidden="true">
+        <svg class="plano-pieza" viewBox="0 0 220 520" fill="none">
+            <g stroke="currentColor" stroke-width="1.2">
+                <rect x="40" y="80" width="60" height="110"></rect>
+                <path d="M40 160h60M40 172l12 18M52 160l14 30M66 160l14 30M80 160l14 30" stroke-opacity=".6"></path>
+                <path d="M100 110h120M100 150h120M100 270h120M100 300h120M100 470h120" stroke-opacity=".7"></path>
+                <rect x="40" y="250" width="60" height="230"></rect>
+                <path d="M128 230l40 36v100l-40 36" stroke-opacity=".7"></path>
+                <circle cx="70" cy="455" r="5"></circle>
+                <path d="M100 390h120" stroke-dasharray="5 6" stroke-opacity=".6"></path>
+            </g>
+            <g stroke="currentColor" stroke-opacity=".7" stroke-width="1">
+                <path d="M54 20h60M54 14v12M114 14v12"></path>
+                <path d="M78 76l-4-4 4-4M78 72h0" ></path>
+                <path d="M60 500h60M60 494v12M120 494v12"></path>
+                <path d="M84 250v190M80 254l4-4 4 4M80 436l4 4 4-4"></path>
+            </g>
+        </svg>
+        <span class="cruz" style="left: 7.5%; top: 29%;"></span>
+        <span class="cruz" style="left: 7.5%; top: 76%;"></span>
+        <span class="cruz" style="left: 50%; top: 29%;"></span>
+        <span class="cruz" style="left: 50%; top: 76%;"></span>
+        <div class="origen"><span></span>0, 0</div>
+    </div>
 
-            <svg viewBox="0 0 520 300" fill="none">
-                <path class="cut" d="M60 60h300a20 20 0 0 1 20 20v140a20 20 0 0 1-20 20H60a20 20 0 0 1-20-20V80a20 20 0 0 1 20-20z" stroke="#F2EFEA" stroke-opacity=".55" stroke-width="1.5"></path>
-                <path class="cut" d="M140 140h160M140 170h96" stroke="#F2EFEA" stroke-opacity=".4" stroke-width="1.5" stroke-linecap="round"></path>
-                <path d="M0 260h520M0 40h520M440 0v300" stroke="#F2EFEA" stroke-opacity=".08" stroke-dasharray="4 6"></path>
-                <circle cx="440" cy="40" r="3" fill="#E8B47A"></circle>
-                <text x="452" y="36" fill="#F2EFEA" fill-opacity=".45" font-family="Geist Mono, monospace" font-size="11">0.0, 0.0</text>
-            </svg>
-
-            <div class="rv" style="--i: 2;">
-                <p class="login-claim">Cada pedido, del corte a la entrega.</p>
-                <p class="login-claim-sub">Cotizaciones, producción, cobro e inventario del taller en un solo lugar.</p>
+    <main class="acceso-pagina">
+        <section class="acceso-marca" aria-label="Acrylitec Acrílicos">
+            <div class="marca-cotas">
+                <img src="{% static 'gestion/img/logo-acceso.png' %}" alt="Acrylitec Acrílicos" width="720" height="719">
+                <span class="cota cota-h" aria-hidden="true"></span>
+                <span class="cota cota-v" aria-hidden="true"></span>
             </div>
+            <ul class="acceso-estado">
+                <li>Taller: <span class="en-linea" id="estadoRed">En línea</span> <span class="punto" id="puntoRed"></span></li>
+                <li>Corte y grabado láser</li>
+                <li>Gestión del taller</li>
+            </ul>
         </section>
 
-        <section class="login-form-wrap">
-            <form method="POST" autocomplete="on" class="login-form">
+        <section class="acceso-tarjeta">
+            <form method="POST" autocomplete="on" class="acceso-form" id="formAcceso" novalidate>
                 {% csrf_token %}
-                <div class="rv" style="--i: 1; display: flex; flex-direction: column; gap: 8px;">
-                    <h1 class="page-title" style="font-size: 2.5rem;">Bienvenido</h1>
-                    <p style="margin: 0;">Ingresa con tu usuario del taller.</p>
-                </div>
+                <span class="acceso-sello">Acceso al sistema</span>
+                <h1>Bienvenido</h1>
+                <p class="acceso-sub">Ingresa con tu cuenta de Acrylitec</p>
 
                 {% if error %}
-                <div class="alert alert-danger rv" role="alert" style="margin: 0;">
-                    <i class="bi bi-exclamation-circle"></i>
+                <div class="acceso-error" role="alert">
+                    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
                     <span>{{ error }}</span>
                 </div>
                 {% endif %}
 
-                <div class="rv" style="--i: 2;">
-                    <label class="form-label" for="id_username">Usuario</label>
-                    <input type="text" id="id_username" name="username" class="form-control"
-                        placeholder="tu.usuario" autocomplete="username" autocapitalize="none" autofocus required>
+                <div class="campo">
+                    <label for="id_username"><i class="bi bi-person" aria-hidden="true"></i> Usuario o correo</label>
+                    <input type="text" id="id_username" name="username" value="{{ usuario }}"
+                        autocomplete="username" autocapitalize="none" spellcheck="false" {% if not usuario %}autofocus{% endif %} required>
                 </div>
 
-                <div class="rv" style="--i: 3;">
-                    <label class="form-label" for="id_password">Contraseña</label>
-                    <div style="position: relative;">
-                        <input type="password" id="id_password" name="password" class="form-control"
-                            placeholder="••••••••" autocomplete="current-password" required style="padding-right: 52px;">
-                        <button type="button" class="pw-toggle" onclick="togglePassword()" aria-label="Mostrar contraseña" id="pwToggle">
-                            <i id="eye-icon" class="bi bi-eye"></i>
+                <div class="campo">
+                    <label for="id_password"><i class="bi bi-lock" aria-hidden="true"></i> Contraseña</label>
+                    <div class="campo-clave">
+                        <input type="password" id="id_password" name="password" autocomplete="current-password" {% if usuario %}autofocus{% endif %} required>
+                        <button type="button" class="ver-clave" id="verClave" aria-label="Mostrar contraseña" aria-pressed="false">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
 
-                <button type="submit" class="login-btn rv" style="--i: 4;">
-                    Entrar <i class="bi bi-arrow-right"></i>
+                <div class="acceso-opciones">
+                    <label class="recordar">
+                        <input type="checkbox" name="recordar" value="1" checked>
+                        <span>Recordar sesión</span>
+                    </label>
+                    <button type="button" class="olvide" id="olvide" aria-expanded="false" aria-controls="ayudaClave">¿Olvidaste tu contraseña?</button>
+                </div>
+                <p class="ayuda-clave" id="ayudaClave" hidden>Pide a un administrador que la restablezca desde el módulo de Usuarios.</p>
+
+                <button type="submit" class="btn-entrar" id="btnEntrar">
+                    <span>Entrar al Taller</span> <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </button>
 
-                <p class="login-footer rv" style="--i: 5; margin: 0;">¿Olvidaste tu contraseña? Pide a un administrador que la restablezca.</p>
+                <ul class="acceso-roles" aria-label="Áreas">
+                    <li><span class="punto-oro"></span> Operador</li>
+                    <li><span class="punto-oro"></span> Administración</li>
+                    <li><span class="punto-plata"></span> Diseño</li>
+                </ul>
+
+                <p class="acceso-pie">Acrylitec — Acrilicos © {{ anio }}. Todos los derechos reservados.</p>
             </form>
         </section>
-    </div>
+    </main>
 
     <script>
-    function togglePassword() {
-        const input = document.getElementById('id_password');
-        const icon = document.getElementById('eye-icon');
-        const btn = document.getElementById('pwToggle');
-        const mostrar = input.type === 'password';
-        input.type = mostrar ? 'text' : 'password';
-        icon.className = mostrar ? 'bi bi-eye-slash' : 'bi bi-eye';
-        btn.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
-    }
+    (function () {
+        const clave = document.getElementById('id_password');
+        const ver = document.getElementById('verClave');
+        ver.addEventListener('click', () => {
+            const mostrar = clave.type === 'password';
+            clave.type = mostrar ? 'text' : 'password';
+            ver.firstElementChild.className = mostrar ? 'bi bi-eye-slash' : 'bi bi-eye';
+            ver.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
+            ver.setAttribute('aria-pressed', mostrar ? 'true' : 'false');
+        });
+
+        const olvide = document.getElementById('olvide');
+        olvide.addEventListener('click', () => {
+            const ayuda = document.getElementById('ayudaClave');
+            ayuda.hidden = !ayuda.hidden;
+            olvide.setAttribute('aria-expanded', ayuda.hidden ? 'false' : 'true');
+        });
+
+        // Al enviar: valida que no falte nada y evita el doble clic
+        const form = document.getElementById('formAcceso');
+        form.addEventListener('submit', (e) => {
+            const vacio = [...form.querySelectorAll('input[required]')].find(i => !i.value.trim());
+            if (vacio) { e.preventDefault(); vacio.focus(); vacio.classList.add('falta'); return; }
+            const btn = document.getElementById('btnEntrar');
+            btn.disabled = true;
+            btn.classList.add('cargando');
+            btn.firstElementChild.textContent = 'Entrando…';
+        });
+        form.querySelectorAll('input').forEach(i => i.addEventListener('input', () => i.classList.remove('falta')));
+
+        // Estado de la conexión
+        function red() {
+            const en = navigator.onLine;
+            document.getElementById('estadoRed').textContent = en ? 'En línea' : 'Sin conexión';
+            document.body.classList.toggle('sin-red', !en);
+        }
+        window.addEventListener('online', red);
+        window.addEventListener('offline', red);
+        red();
+    })();
     </script>
 <script src="{% static 'gestion/js/pwa.js' %}"></script>
 </body>

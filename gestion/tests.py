@@ -99,6 +99,23 @@ class LoginTests(TestCase):
         self.assertNotContains(self.client.get(reverse('login')), 'incorrectos')
         resp = self.client.post(reverse('login'), {'username': 'nadie', 'password': 'mal'})
         self.assertContains(resp, 'Usuario o contraseña incorrectos.')
+        self.assertContains(resp, 'value="nadie"')  # el usuario se conserva al fallar
+
+    def test_entrar_con_correo_y_recordar(self):
+        User.objects.create_user('diego', email='Diego@Taller.mx', password='Clave-segura-1')
+        resp = self.client.post(reverse('login'), {'username': 'diego@taller.mx', 'password': 'Clave-segura-1', 'recordar': '1'})
+        self.assertRedirects(resp, reverse('lista_ventas'), fetch_redirect_response=False)
+        self.assertFalse(self.client.session.get_expire_at_browser_close())
+        self.client.logout()
+        # Sin "Recordar sesión" la sesión termina al cerrar el navegador
+        self.client.post(reverse('login'), {'username': 'diego', 'password': 'Clave-segura-1'})
+        self.assertTrue(self.client.session.get_expire_at_browser_close())
+
+    def test_correo_repetido_no_entra(self):
+        User.objects.create_user('a1', email='mismo@x.mx', password='Clave-segura-1')
+        User.objects.create_user('a2', email='mismo@x.mx', password='Clave-segura-1')
+        resp = self.client.post(reverse('login'), {'username': 'mismo@x.mx', 'password': 'Clave-segura-1'})
+        self.assertContains(resp, 'Usuario o contraseña incorrectos.')
 
 
 class EliminarProductoTests(TestCase):
@@ -906,3 +923,72 @@ class CatalogoTests(TestCase):
         self.client.force_login(self.admin)
         self._personalizar(aviso_anticipo='')
         self.assertNotContains(self._publico(), 'anticipo')
+
+    def test_encabezado_y_popularidad(self):
+        self.client.logout()
+        self.client.get(self.url)
+        for _ in range(3):
+            self._evento(tipo='agregar', producto=self.medida.pk)
+        self._evento(tipo='agregar', producto=self.fijo.pk)
+        resp = self.client.get(self.url)
+        self.assertNotContains(resp, 'carrito-flotante')  # el pedido solo se ve desde el carrito de arriba
+        self.assertNotContains(resp, 'id="miPedidoBarra"')  # el pedido flotante es el botón "Ver pedido" de abajo
+        for marca in ('id="miPedido"', 'id="ordenar"', 'class="btn-medida" data-abrir-medida', 'Catálogo en línea (Público)',
+                      'Pedido directo por WhatsApp'):
+            self.assertContains(resp, marca)
+        popularidad = {p['nombre']: p['popularidad'] for p in resp.context['productos']}
+        self.assertEqual(popularidad, {'Exhibidor con tapa': 1, 'Placa a la medida': 3})
+
+    def test_panel_con_vista_previa_al_lado(self):
+        resp = self.client.get(reverse('catalogo_admin'))
+        self.assertNotContains(resp, 'data-tab="vista-previa"')
+        self.assertContains(resp, 'class="cat-vista"')
+        self.assertContains(resp, 'class="cat-trabajo" data-tab="productos"')  # en Productos se oculta la vista previa
+        self.assertContains(resp, 'id="catPreview"')
+        # Los enlaces viejos a la pestaña de vista previa abren Productos
+        resp = self.client.get(reverse('catalogo_admin') + '?tab=vista-previa')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['tab'], 'productos')
+
+    def test_publica_marca_textos_para_la_vista_previa(self):
+        self.cfg.banner = ''
+        self.cfg.save()
+        # En la vista previa del panel los textos vacíos vienen ocultos para poder escribirlos en vivo
+        resp = self.client.get(self.url + '?vista_previa=1')
+        for marca in ('data-vp="titulo"', 'data-vp="descripcion"', 'data-vp="aviso_anticipo"', 'data-vp-logo'):
+            self.assertContains(resp, marca)
+        self.assertContains(resp, 'data-vp="banner" hidden')
+        # Al público no le llegan los vacíos
+        self.assertNotContains(self._publico(), 'data-vp="banner"')
+
+    def test_diseno_movil(self):
+        """Aviso de medidas, círculos de categorías, filtros y barra del pedido (solo celular)."""
+        resp = self._publico()
+        for marca in ('class="promo-medida" data-abrir-medida', 'id="catCirculos"', 'id="abrirFiltros"',
+                      'id="filtroEspesor"', 'id="hojaFiltros"', 'id="barraPedido"', '<strong>Ver pedido</strong>', 'class="cab-wa"'):
+            self.assertContains(resp, marca)
+
+    def test_foto_de_categoria(self):
+        import io, shutil, tempfile
+        import segno
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        carpeta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, carpeta, ignore_errors=True)
+        buf = io.BytesIO()
+        segno.make('x').save(buf, kind='png')
+        with override_settings(MEDIA_ROOT=carpeta):
+            self.client.post(reverse('catalogo_admin'), {'accion': 'categoria_nueva', 'nombre': 'Llaveros',
+                             'foto': SimpleUploadedFile('a.png', buf.getvalue(), content_type='image/png')})
+            cat = CategoriaCatalogo.objects.get(nombre='Llaveros')
+            self.assertTrue(cat.foto.startswith('catalogo/categorias/'))
+            # Un archivo que no es imagen no se guarda
+            resp = self.client.post(reverse('catalogo_admin'), {'accion': 'categoria_guardar', 'id': cat.pk, 'nombre': 'Llaveros',
+                                    'foto': SimpleUploadedFile('b.png', b'no soy imagen', content_type='image/png')}, follow=True)
+            self.assertContains(resp, 'imagen')
+            foto = CategoriaCatalogo.objects.get(pk=cat.pk).foto
+            self.assertEqual(foto, cat.foto)
+            # La foto llega a la página pública cuando la categoría tiene productos
+            ProductoCatalogo.objects.filter(producto=self.fijo).update(categoria=cat)
+            datos = {c['nombre']: c['foto'] for c in self._publico().context['datos']['categorias']}
+            self.assertEqual(datos['Llaveros'], f'/media/{foto}')
