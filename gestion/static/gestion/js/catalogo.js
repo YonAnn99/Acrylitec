@@ -300,12 +300,54 @@
         }));
         eleccion[grupo] = lista[0] || null;
     }
+    // Fotos de la ficha: una sola o carrusel (deslizar, puntos y flechas)
+    function pintarFotosFicha(p) {
+        const caja = $('fichaFoto');
+        caja.replaceChildren();
+        const fotos = (p.fotos && p.fotos.length) ? p.fotos : (p.foto ? [p.foto] : []);
+        if (!fotos.length) { caja.appendChild(el('i', 'bi bi-gem')); return; }
+        if (fotos.length === 1) {
+            const img = el('img'); img.src = fotos[0]; img.alt = p.nombre;
+            caja.appendChild(img);
+            return;
+        }
+        const pista = el('div', 'ficha-carrusel');
+        pista.setAttribute('aria-label', `Fotos de ${p.nombre}`);
+        fotos.forEach((src, i) => {
+            const fig = el('figure');
+            const img = el('img');
+            img.src = src; img.alt = `${p.nombre} (${i + 1} de ${fotos.length})`;
+            if (i > 0) img.loading = 'lazy';
+            fig.appendChild(img);
+            pista.appendChild(fig);
+        });
+        const puntos = el('div', 'ficha-puntos');
+        fotos.forEach(() => puntos.appendChild(el('span')));
+        const izq = el('button', 'ficha-flecha izq');
+        const der = el('button', 'ficha-flecha der');
+        izq.type = der.type = 'button';
+        izq.setAttribute('aria-label', 'Foto anterior');
+        der.setAttribute('aria-label', 'Foto siguiente');
+        izq.appendChild(el('i', 'bi bi-chevron-left'));
+        der.appendChild(el('i', 'bi bi-chevron-right'));
+        const actual = () => Math.round(pista.scrollLeft / Math.max(1, pista.clientWidth));
+        const ir = (i) => pista.scrollTo({ left: i * pista.clientWidth });
+        function marcar() {
+            const i = actual();
+            [...puntos.children].forEach((s, n) => s.classList.toggle('activo', n === i));
+            izq.disabled = i <= 0;
+            der.disabled = i >= fotos.length - 1;
+        }
+        izq.addEventListener('click', () => ir(actual() - 1));
+        der.addEventListener('click', () => ir(actual() + 1));
+        pista.addEventListener('scroll', () => requestAnimationFrame(marcar), { passive: true });
+        caja.append(pista, puntos, izq, der);
+        marcar();
+    }
+
     function abrirFicha(p) {
         fichaActual = p;
-        const foto = $('fichaFoto');
-        foto.replaceChildren();
-        if (p.foto) { const img = el('img'); img.src = p.foto; img.alt = p.nombre; foto.appendChild(img); }
-        else foto.appendChild(el('i', 'bi bi-gem'));
+        pintarFotosFicha(p);
         $('fichaEtiqueta').hidden = !p.etiqueta;
         $('fichaEtiqueta').textContent = p.etiqueta;
         $('fichaNombre').textContent = p.nombre;

@@ -1,4 +1,5 @@
 {% extends 'gestion/base.html' %}
+{% load static %}
 
 {% block content %}
 <header class="page-header">
@@ -80,31 +81,28 @@
     </div>
 
     <aside class="pos-aside" style="flex-basis: 320px;">
-        <section class="card">
-            <div class="card-header"><span>Foto</span><span class="card-hint">opcional</span></div>
-            <div class="card-body" style="display: flex; flex-direction: column; gap: 12px;">
-                {% if producto.foto %}
-                <div style="border-radius: var(--radius-md); overflow: hidden; background: var(--clr-surface-alt);">
-                    <img id="preview" src="/media/{{ producto.foto }}" alt="Foto de {{ producto.nombre }}" style="width: 100%; max-height: 220px; object-fit: cover; display: block;">
-                </div>
-                <span class="form-text" style="margin: 0;">Sube una nueva para reemplazarla.</span>
-                {% else %}
-                <div style="height: 180px; border-radius: var(--radius-md); background: var(--clr-surface-alt); border: 1px dashed var(--clr-border-strong); display: grid; place-items: center; overflow: hidden;">
-                    <img id="preview" src="" alt="Vista previa" style="max-height: 100%; max-width: 100%; display: none; object-fit: cover;">
-                    <span id="previewPlaceholder" class="text-muted" style="display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 0.8125rem;"><i class="bi bi-image" style="font-size: 1.75rem;"></i>Sin foto</span>
-                </div>
-                {% endif %}
-                <div style="display: flex; gap: 8px;">
+        <section class="card" id="fotosProducto" data-maximo="{{ max_fotos }}">
+            <div class="card-header"><span>Fotos</span><span class="card-hint" id="fotosConteo">hasta {{ max_fotos }}</span></div>
+            <div class="card-body fotos-body">
+                <ul class="fotos-galeria" id="fotosGaleria" aria-label="Fotos del producto">
+                    {% for f in fotos %}
+                    <li class="foto-item" data-id="{{ f.pk }}" data-src="/media/{{ f.archivo }}"><img src="/media/{{ f.archivo }}" alt=""></li>
+                    {% endfor %}
+                </ul>
+                <p class="form-text fotos-ayuda" style="margin: 0;">La primera es la principal: es la que se ve en el sistema y en el catálogo. Al subir una foto eliges el área cuadrada.</p>
+                <div class="fotos-botones" id="fotosBotones">
                     <label class="btn" style="flex: 1; margin: 0;">
                         <i class="bi bi-upload"></i> Subir
-                        <input type="file" name="foto" id="fotoInput" class="d-none" accept="image/*">
+                        <input type="file" name="foto" id="fotoInput" class="d-none" accept="image/png,image/jpeg,image/webp" multiple>
                     </label>
                     <label class="btn" style="flex: 1; margin: 0;">
                         <i class="bi bi-camera"></i> Cámara
-                        <input type="file" name="foto_camara" id="fotoCamara" class="d-none" accept="image/*"
-                            capture="environment">
+                        <input type="file" name="foto_camara" id="fotoCamara" class="d-none" accept="image/*" capture="environment">
                     </label>
                 </div>
+                <!-- Las llena fotos-producto.js; sin JavaScript se usan los campos de arriba -->
+                <input type="file" name="fotos_nuevas" id="fotosNuevas" multiple hidden disabled>
+                <input type="hidden" name="galeria" id="galeriaOrden" disabled>
             </div>
         </section>
         <button type="submit" class="btn btn-primary btn-lg w-100">
@@ -113,32 +111,35 @@
     </aside>
 </form>
 
-<script>
-    const fotoInput = document.getElementById('fotoInput');
-    const fotoCamara = document.getElementById('fotoCamara');
+<!-- Recorte de la foto -->
+<div class="modal fade" id="modalRecorte" tabindex="-1" aria-labelledby="modalRecorteTitulo" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title" id="modalRecorteTitulo" style="font-size: 1.25rem;">Escoge el área de la foto</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="recorte-area"><img id="recorteImagen" alt="Foto a recortar"></div>
+                <p class="form-text" style="margin: 10px 0 0;">Arrastra para mover y usa la rueda o pellizca para acercar. La foto se guarda cuadrada.</p>
+            </div>
+            <div class="modal-footer recorte-pie">
+                <div class="recorte-girar" role="group" aria-label="Girar">
+                    <button type="button" class="btn btn-icon" data-girar="-90" aria-label="Girar a la izquierda"><i class="bi bi-arrow-counterclockwise"></i></button>
+                    <button type="button" class="btn btn-icon" data-girar="90" aria-label="Girar a la derecha"><i class="bi bi-arrow-clockwise"></i></button>
+                    <button type="button" class="btn btn-icon" data-zoom="0.1" aria-label="Acercar"><i class="bi bi-zoom-in"></i></button>
+                    <button type="button" class="btn btn-icon" data-zoom="-0.1" aria-label="Alejar"><i class="bi bi-zoom-out"></i></button>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" id="recorteUsar"><i class="bi bi-check-lg"></i> Usar recorte</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
-    function handleImageSelect(e, otherInput) {
-        const file = e.target.files[0];
-        if (!file) return;
-        
-        // Limpiamos el otro botón por si el cliente se arrepiente y cambia de opción
-        if (otherInput) otherInput.value = '';
-        
-        const reader = new FileReader();
-        reader.onload = function(ev) {
-            const preview = document.getElementById('preview');
-            const placeholder = document.getElementById('previewPlaceholder');
-            if (preview) {
-                preview.src = ev.target.result;
-                preview.style.display = 'block';
-                if (placeholder) placeholder.style.display = 'none';
-            }
-        };
-        reader.readAsDataURL(file);
-    }
-
-    // Escuchamos a ambos botones
-    fotoInput?.addEventListener('change', (e) => handleImageSelect(e, fotoCamara));
-    fotoCamara?.addEventListener('change', (e) => handleImageSelect(e, fotoInput));
-</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css">
+<script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
+<script src="{% static 'gestion/js/fotos-producto.js' %}"></script>
 {% endblock %}

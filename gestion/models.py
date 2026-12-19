@@ -118,6 +118,24 @@ class Productos(models.Model):
         verbose_name_plural = "Productos"
 
 
+class FotoProducto(models.Model):
+    """Galería del producto (hasta 6). La primera es la principal y se copia en Productos.foto."""
+    MAXIMO = 6
+    id_foto = models.AutoField(primary_key=True)
+    id_producto = models.ForeignKey(Productos, models.CASCADE, db_column='id_producto', related_name='fotos')
+    archivo = models.CharField(max_length=255)  # ruta en el storage, igual que Productos.foto
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'foto_producto'
+        ordering = ['orden', 'id_foto']
+        verbose_name = 'Foto de producto'
+        verbose_name_plural = 'Fotos de producto'
+
+    def __str__(self):
+        return self.archivo
+
+
 class TabuladorCostos(models.Model):
     id_tabulador = models.AutoField(primary_key=True)
     espesor_mm = models.IntegerField()

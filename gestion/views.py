@@ -31,7 +31,7 @@ from django.utils import timezone
 from django.utils.dateformat import format as formato_fecha
 
 from .models import (
-    Materiales, Clientes, Cotizaciones, Productos,
+    Materiales, Clientes, Cotizaciones, Productos, FotoProducto,
     TabuladorCostos, Ventas, ConfiguracionPrecios, DetalleVenta, PermisoSistema,
     ConfiguracionTicket,
 )
@@ -550,11 +550,123 @@ def lista_productos(request):
     })
 
 
+# ── Fotos del producto (galería) ──
+def _borrar_archivo(ruta):
+    if not ruta:
+        return
+    try:
+        default_storage.delete(ruta)
+    except Exception:
+        logger.warning('No se pudo borrar la foto %s', ruta)
+
+
+def _guardar_galeria(request, producto):
+    """Aplica el orden que manda el formulario (campo "galeria", JSON) con las fotos nuevas.
+
+    galeria = [{"id": 12}, {"nueva": 0}, ...]; la primera es la principal.
+    Lanza ValueError si algo no es válido; en ese caso no cambia nada.
+    """
+    try:
+        orden = json.loads(request.POST.get('galeria') or '[]')
+        if not isinstance(orden, list):
+            raise ValueError
+    except ValueError:
+        raise ValueError('No se pudieron leer las fotos. Intenta de nuevo.')
+    if len(orden) > FotoProducto.MAXIMO:
+        raise ValueError(f'Máximo {FotoProducto.MAXIMO} fotos por producto.')
+
+    nuevas = request.FILES.getlist('fotos_nuevas')
+    existentes = {f.pk: f for f in producto.fotos.all()} if producto.pk else {}
+    usadas, plan = set(), []
+    for item in orden:
+        if not isinstance(item, dict):
+            raise ValueError('No se pudieron leer las fotos. Intenta de nuevo.')
+        if 'id' in item:
+            foto = existentes.get(item['id']) if isinstance(item['id'], int) else None
+            if foto is None or foto.pk in usadas:
+                raise ValueError('Una de las fotos ya no existe. Recarga la página.')
+            usadas.add(foto.pk)
+            plan.append(foto)
+        elif 'nueva' in item:
+            i = item['nueva']
+            if not isinstance(i, int) or not 0 <= i < len(nuevas):
+                raise ValueError('Falta una de las fotos nuevas. Vuelve a agregarla.')
+            _validar_imagen(nuevas[i])
+            plan.append(nuevas[i])
+        else:
+            raise ValueError('No se pudieron leer las fotos. Intenta de nuevo.')
+
+    guardadas = []  # archivos nuevos ya escritos, para limpiarlos si algo falla
+    try:
+        with transaction.atomic():
+            if not producto.pk:
+                producto.save()
+            quedan = []
+            for n, cosa in enumerate(plan):
+                if isinstance(cosa, FotoProducto):
+                    cosa.orden = n
+                    cosa.save(update_fields=['orden'])
+                    quedan.append(cosa)
+                else:
+                    ext = os.path.splitext(cosa.name)[1].lower() or '.jpg'
+                    ruta = default_storage.save(f"productos/{uuid.uuid4().hex}{ext}", cosa)
+                    guardadas.append(ruta)
+                    quedan.append(FotoProducto.objects.create(id_producto=producto, archivo=ruta, orden=n))
+            quitadas = [f for pk, f in existentes.items() if pk not in usadas]
+            FotoProducto.objects.filter(pk__in=[f.pk for f in quitadas]).delete()
+            producto.foto = quedan[0].archivo if quedan else None
+            producto.save()
+    except Exception:
+        for ruta in guardadas:
+            _borrar_archivo(ruta)
+        raise
+    # Los archivos de las fotos quitadas se borran hasta que todo quedó guardado
+    for f in quitadas:
+        if not FotoProducto.objects.filter(archivo=f.archivo).exists():
+            _borrar_archivo(f.archivo)
+
+
+def _guardar_foto_unica(request, producto):
+    """Formulario sin JavaScript: la foto subida reemplaza a la principal."""
+    archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
+    if not archivo:
+        if not producto.pk:
+            producto.save()
+        return
+    ext = _validar_imagen(archivo)
+    anterior = producto.foto
+    producto.foto = default_storage.save(f"productos/{uuid.uuid4().hex}{ext}", archivo)
+    producto.save()
+    principal = producto.fotos.first()
+    if principal:
+        principal.archivo = producto.foto
+        principal.save(update_fields=['archivo'])
+    else:
+        FotoProducto.objects.create(id_producto=producto, archivo=producto.foto, orden=0)
+    if anterior and anterior != producto.foto:
+        _borrar_archivo(anterior)
+
+
+def _guardar_fotos(request, producto):
+    if 'galeria' in request.POST:
+        _guardar_galeria(request, producto)
+    else:
+        _guardar_foto_unica(request, producto)
+
+
+def _contexto_producto(accion, producto=None, datos=None):
+    return {
+        'accion': accion, 'producto': producto, 'datos': datos,
+        'fotos': list(producto.fotos.all()) if producto and producto.pk else [],
+        'max_fotos': FotoProducto.MAXIMO,
+    }
+
+
 @login_required
 def crear_producto(request):
     if request.method == 'POST':
         # Si algo falla, el formulario vuelve con lo que ya se había escrito
-        contexto_error = {'accion': 'Crear', 'datos': request.POST}
+        contexto_error = _contexto_producto('Crear', datos=request.POST)
         try:
             utilidad, precio_fijo = _datos_producto(request.POST)
         except ValueError as e:
@@ -569,29 +681,22 @@ def crear_producto(request):
             messages.error(request, 'El stock debe ser un número entero positivo.')
             return render(request, 'gestion/producto_form.html', contexto_error)
 
-        # 🔴 REVISA AMBOS BOTONES
-        foto_archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
-        foto_path = None
-        
-        if foto_archivo:
-            try:
-                ext = _validar_imagen(foto_archivo)
-                foto_path = default_storage.save(f"productos/{uuid.uuid4().hex}{ext}", foto_archivo)
-            except ValueError as e:
-                messages.error(request, str(e))
-                return render(request, 'gestion/producto_form.html', contexto_error)
-
-        Productos.objects.create(
+        producto = Productos(
             nombre=request.POST.get('nombre'),
             detalle=request.POST.get('detalle'),
             porcentaje_utilidad=utilidad,
             precio_fijo=precio_fijo,
-            foto=foto_path,
             stock_actual=stock_actual,
             stock_minimo=stock_minimo,
         )
+        try:
+            with transaction.atomic():
+                _guardar_fotos(request, producto)
+        except ValueError as e:
+            messages.error(request, str(e))
+            return render(request, 'gestion/producto_form.html', contexto_error)
         return redirect('lista_productos')
-    return render(request, 'gestion/producto_form.html', {'accion': 'Crear'})
+    return render(request, 'gestion/producto_form.html', _contexto_producto('Crear'))
 
 
 @login_required
@@ -603,32 +708,22 @@ def editar_producto(request, pk):
             utilidad, precio_fijo = _datos_producto(request.POST)
         except ValueError as e:
             messages.error(request, str(e))
-            return render(request, 'gestion/producto_form.html', {'accion': 'Editar', 'producto': producto})
+            return render(request, 'gestion/producto_form.html', _contexto_producto('Editar', producto))
         producto.nombre = request.POST.get('nombre')
         producto.detalle = request.POST.get('detalle')
         producto.porcentaje_utilidad = utilidad
         producto.precio_fijo = precio_fijo
         
-        # 🔴 REVISA AMBOS BOTONES
-        foto_archivo = request.FILES.get('foto') or request.FILES.get('foto_camara')
-        
-        if foto_archivo:
-            try:
-                ext = _validar_imagen(foto_archivo)
-                if producto.foto:
-                    try:
-                        default_storage.delete(producto.foto)
-                    except Exception:
-                        pass
-                producto.foto = default_storage.save(f"productos/{uuid.uuid4().hex}{ext}", foto_archivo)
-            except ValueError as e:
-                messages.error(request, str(e))
-                return render(request, 'gestion/producto_form.html', {'accion': 'Editar', 'producto': producto})
-                
-        producto.save()
+        try:
+            with transaction.atomic():
+                producto.save()
+                _guardar_fotos(request, producto)
+        except ValueError as e:
+            messages.error(request, str(e))
+            producto.refresh_from_db()
+            return render(request, 'gestion/producto_form.html', _contexto_producto('Editar', producto))
         return redirect('lista_productos')
-    return render(request, 'gestion/producto_form.html',
-                  {'accion': 'Editar', 'producto': producto})
+    return render(request, 'gestion/producto_form.html', _contexto_producto('Editar', producto))
 
 
 @login_required
@@ -644,12 +739,10 @@ def eliminar_producto(request, pk):
                 f'No se puede eliminar "{producto.nombre}": aparece en {ventas_count} '
                 f'renglón(es) de venta y {cot_count} cotización(es).')
             return redirect('lista_productos')
-        if producto.foto:
-            try:
-                default_storage.delete(producto.foto)
-            except Exception:
-                pass
+        archivos = {producto.foto, *producto.fotos.values_list('archivo', flat=True)} - {None, ''}
         producto.delete()
+        for ruta in archivos:
+            _borrar_archivo(ruta)
         return redirect('lista_productos')
     return render(request, 'gestion/producto_confirm_delete.html',
                   {'producto': producto})

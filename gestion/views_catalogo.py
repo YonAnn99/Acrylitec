@@ -117,6 +117,7 @@ def _productos_publicos():
     """Datos de los productos publicados para la página pública (nunca costo, utilidad ni stock)."""
     fichas = (ProductoCatalogo.objects.filter(publicado=True)
               .select_related('producto', 'categoria')
+              .prefetch_related('producto__fotos')
               .prefetch_related('variantes')
               .order_by('-destacado', 'producto__nombre'))
     etiquetas = dict(ProductoCatalogo.ETIQUETAS)
@@ -142,6 +143,8 @@ def _productos_publicos():
             'destacado': f.destacado,
             'popularidad': popularidad.get(p.pk, 0),
             'foto': f'/media/{p.foto}' if p.foto else '',
+            # Galería en orden; la primera es la principal (la de la tarjeta)
+            'fotos': [f'/media/{x.archivo}' for x in p.fotos.all()] or ([f'/media/{p.foto}'] if p.foto else []),
             'precio': str(precio) if precio is not None else None,
             'modo': modo,
             'colores': [{'id': v.pk, 'nombre': v.nombre} for v in sorted(variantes, key=lambda v: (v.orden, v.pk)) if v.tipo == 'color'],

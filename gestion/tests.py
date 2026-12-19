@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .models import (
-    CategoriaCatalogo, Clientes, ConfiguracionCatalogo, ConfiguracionTicket, DetalleVenta, EventoCatalogo,
+    CategoriaCatalogo, Clientes, FotoProducto, ConfiguracionCatalogo, ConfiguracionTicket, DetalleVenta, EventoCatalogo,
     ProductoCatalogo, Productos, VarianteCatalogo, Ventas,
 )
 
@@ -992,3 +992,99 @@ class CatalogoTests(TestCase):
             ProductoCatalogo.objects.filter(producto=self.fijo).update(categoria=cat)
             datos = {c['nombre']: c['foto'] for c in self._publico().context['datos']['categorias']}
             self.assertEqual(datos['Llaveros'], f'/media/{foto}')
+
+
+class FotosProductoTests(TestCase):
+    """Galería de hasta 6 fotos por producto; la primera es la principal (Productos.foto)."""
+    def setUp(self):
+        import shutil, tempfile
+        from django.test import override_settings
+        self.carpeta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.carpeta, ignore_errors=True)
+        ajuste = override_settings(MEDIA_ROOT=self.carpeta)
+        ajuste.enable()
+        self.addCleanup(ajuste.disable)
+        self.client.force_login(User.objects.create_superuser('jefe', password='x'))
+
+    def _png(self, nombre='a.jpg', texto='x'):
+        import io, segno
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        buf = io.BytesIO()
+        segno.make(texto).save(buf, kind='png')
+        return SimpleUploadedFile(nombre, buf.getvalue(), content_type='image/png')
+
+    def _crear(self, galeria, nuevas):
+        return self.client.post(reverse('crear_producto'), {
+            'nombre': 'Caja ZZ', 'precio_fijo': '100', 'stock_actual': '0', 'stock_minimo': '0',
+            'galeria': json.dumps(galeria), 'fotos_nuevas': nuevas,
+        })
+
+    def test_crear_con_galeria_en_orden(self):
+        a, b = self._png('a.png', 'a'), self._png('b.png', 'b')
+        resp = self._crear([{'nueva': 1}, {'nueva': 0}], [a, b])
+        self.assertRedirects(resp, reverse('lista_productos'), fetch_redirect_response=False)
+        p = Productos.objects.get(nombre='Caja ZZ')
+        fotos = list(p.fotos.all())
+        self.assertEqual(len(fotos), 2)
+        self.assertEqual(p.foto, fotos[0].archivo)
+        self.assertEqual([f.orden for f in fotos], [0, 1])
+
+    def test_editar_reordena_quita_y_agrega(self):
+        from django.core.files.storage import default_storage
+        self._crear([{'nueva': 0}, {'nueva': 1}], [self._png('a.png', 'a'), self._png('b.png', 'b')])
+        p = Productos.objects.get(nombre='Caja ZZ')
+        primera, segunda = list(p.fotos.all())
+        resp = self.client.post(reverse('editar_producto', args=[p.pk]), {
+            'nombre': 'Caja ZZ', 'precio_fijo': '100',
+            'galeria': json.dumps([{'nueva': 0}, {'id': segunda.pk}]),
+            'fotos_nuevas': [self._png('c.png', 'c')],
+        })
+        self.assertRedirects(resp, reverse('lista_productos'), fetch_redirect_response=False)
+        p.refresh_from_db()
+        fotos = list(p.fotos.all())
+        self.assertEqual(len(fotos), 2)
+        self.assertEqual(fotos[1].pk, segunda.pk)
+        self.assertEqual(p.foto, fotos[0].archivo)
+        self.assertFalse(FotoProducto.objects.filter(pk=primera.pk).exists())
+        self.assertFalse(default_storage.exists(primera.archivo))  # el archivo quitado se borra
+
+    def test_errores_no_cambian_nada(self):
+        self._crear([{'nueva': 0}], [self._png()])
+        p = Productos.objects.get(nombre='Caja ZZ')
+        foto = p.fotos.get()
+        otro = Productos.objects.create(nombre='Otro')
+        ajena = FotoProducto.objects.create(id_producto=otro, archivo='productos/ajena.jpg')
+        casos = [
+            {'galeria': json.dumps([{'id': foto.pk}] + [{'nueva': 0}] * 6), 'fotos_nuevas': [self._png()]},  # más de 6
+            {'galeria': json.dumps([{'id': ajena.pk}])},                                                      # foto de otro producto
+            {'galeria': json.dumps([{'nueva': 0}]), 'fotos_nuevas': [self._png('mala.png', 'x')]},
+        ]
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        casos[2]['fotos_nuevas'] = [SimpleUploadedFile('mala.png', b'no soy imagen', content_type='image/png')]
+        for datos in casos:
+            resp = self.client.post(reverse('editar_producto', args=[p.pk]),
+                                    {'nombre': 'Nombre nuevo', 'precio_fijo': '100', **datos})
+            self.assertEqual(resp.status_code, 200)
+            p.refresh_from_db()
+            self.assertEqual(p.nombre, 'Caja ZZ')
+            self.assertEqual(list(p.fotos.values_list('pk', flat=True)), [foto.pk])
+            self.assertEqual(p.foto, foto.archivo)
+
+    def test_formulario_sin_javascript(self):
+        resp = self.client.post(reverse('crear_producto'), {'nombre': 'Caja ZZ', 'foto': self._png()})
+        self.assertRedirects(resp, reverse('lista_productos'), fetch_redirect_response=False)
+        p = Productos.objects.get(nombre='Caja ZZ')
+        self.assertEqual(p.fotos.get().archivo, p.foto)
+
+    def test_catalogo_trae_las_fotos_y_borrar_las_quita(self):
+        self._crear([{'nueva': 0}, {'nueva': 1}], [self._png('a.png', 'a'), self._png('b.png', 'b')])
+        p = Productos.objects.get(nombre='Caja ZZ')
+        ProductoCatalogo.objects.create(producto=p, publicado=True)
+        cfg = ConfiguracionCatalogo.get_config()
+        cfg.activo = True
+        cfg.save()
+        datos = self.client.get(reverse('catalogo_publico', args=[cfg.slug])).context['productos']
+        self.assertEqual(datos[0]['fotos'], [f'/media/{f.archivo}' for f in p.fotos.all()])
+        self.client.post(reverse('eliminar_producto', args=[p.pk]))
+        self.assertFalse(FotoProducto.objects.exists())
+
