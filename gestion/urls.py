@@ -1,6 +1,6 @@
 from django.urls import path, re_path
 from django.conf import settings
-from . import views, views_catalogo
+from . import views, views_catalogo, views_laser, views_ml
 
 urlpatterns = [
     # ── Dashboard ───────────────────────────────────────────
@@ -64,6 +64,24 @@ urlpatterns = [
     path('offline/', views.offline, name='offline'),
 
     # ── Catálogo en línea ───────────────────────────────────
+    # ── Mercado Libre ───────────────────────────────────────
+    path('productos/mercado-libre/', views_ml.lista_precios_ml, name='lista_precios_ml'),
+    path('pedidos/mercado-libre/', views_ml.paquete_ml, name='paquete_ml'),
+    path('pedidos/mercado-libre/<int:pk>/editar/', views_ml.editar_paquete_ml, name='editar_paquete_ml'),
+    path('ventas/<int:pk>/envio/', views_ml.cambiar_envio, name='cambiar_envio'),
+    path('ventas/mercado-libre/reporte/', views_ml.exportar_ml, name='exportar_ml'),
+
+    # ── Control Láser (producción interna) ──────────────────
+    path('laser/', views_laser.laser_registro, name='laser_registro'),
+    path('laser/registrar/', views_laser.laser_registrar, name='laser_registrar'),
+    path('laser/historial/', views_laser.laser_historial, name='laser_historial'),
+    path('laser/<int:pk>/editar/', views_laser.laser_editar, name='laser_editar'),
+    path('laser/<int:pk>/eliminar/', views_laser.laser_eliminar, name='laser_eliminar'),
+    path('laser/ajustes/', views_laser.laser_ajustes, name='laser_ajustes'),
+    path('laser/reporte/', views_laser.laser_reporte, name='laser_reporte'),
+    path('laser/reporte/ticket/', views_laser.laser_ticket, name='laser_ticket'),
+    path('laser/reporte/ticket.json', views_laser.laser_ticket_json, name='laser_ticket_json'),
+
     path('ajustes/catalogo/', views_catalogo.catalogo_admin, name='catalogo_admin'),
     path('ajustes/catalogo/estado/', views_catalogo.catalogo_estado, name='catalogo_estado'),
     path('ajustes/catalogo/producto/<int:pk>/', views_catalogo.catalogo_producto_guardar, name='catalogo_producto_guardar'),

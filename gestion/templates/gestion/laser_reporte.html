@@ -1,0 +1,108 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Corte de producción láser · {{ filtros.texto }}</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        @page { size: letter; margin: 14mm 12mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Outfit', system-ui, sans-serif; color: #141311; background: #F2F0EC; font-size: 13px; }
+        .hoja { max-width: 900px; margin: 0 auto; background: #fff; padding: 32px; }
+        .barra { position: sticky; top: 0; display: flex; justify-content: center; gap: 10px; padding: 12px; background: #141311; z-index: 2; }
+        .barra button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 10px 18px; background: #fff; color: #141311; cursor: pointer; }
+        header { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 2px solid #141311; }
+        header img { width: 64px; height: 64px; object-fit: contain; }
+        header h1 { font-family: 'DM Serif Display', Georgia, serif; font-weight: 400; font-size: 1.75rem; margin: 0; }
+        header p { margin: 2px 0 0; color: #5E5952; }
+        header .derecha { margin-left: auto; text-align: right; }
+        .meta { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0; color: #5E5952; }
+        .meta strong { color: #141311; }
+        .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 20px; }
+        .kpi { border: 1px solid #E9E6E1; border-radius: 12px; padding: 12px; break-inside: avoid; }
+        .kpi span { display: block; color: #5E5952; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+        .kpi strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #5E5952; border-bottom: 1px solid #141311; padding: 6px 6px; }
+        td { border-bottom: 1px solid #EEEBE6; padding: 6px; vertical-align: top; font-variant-numeric: tabular-nums; }
+        tr { break-inside: avoid; }
+        .num { text-align: right; white-space: nowrap; }
+        tfoot td { border-bottom: 0; font-weight: 600; }
+        tfoot tr.total td { font-size: 1.05rem; border-top: 2px solid #141311; }
+        .vacio { text-align: center; color: #5E5952; padding: 28px; }
+        footer { margin-top: 26px; padding-top: 12px; border-top: 1px solid #E9E6E1; color: #5E5952; font-size: 12px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        @media print { body { background: #fff; } .barra { display: none; } .hoja { padding: 0; max-width: none; } }
+        @media (max-width: 640px) { .hoja { padding: 18px; } .kpis { grid-template-columns: repeat(2, 1fr); } header .derecha { display: none; } }
+    </style>
+</head>
+<body>
+    <div class="barra">
+        <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
+        <button type="button" onclick="window.close()">Cerrar</button>
+    </div>
+    <main class="hoja">
+        <header>
+            <img src="{% static 'gestion/img/ticket-logo.png' %}" alt="">
+            <div>
+                <h1>{{ cfg.nombre_negocio|default:'Acrylitec' }}</h1>
+                <p>Corte de producción láser{% if cfg.telefono %} · Tel. {{ cfg.telefono }}{% endif %}</p>
+            </div>
+            <div class="derecha">
+                <strong>{{ filtros.texto }}</strong>
+                <p>Generado {{ generado|date:'d/m/Y g:i a' }}</p>
+            </div>
+        </header>
+
+        <div class="meta">
+            <span>Periodo: <strong>{{ filtros.texto }}</strong></span>
+            <span>Máquina: <strong>{{ filtros.maquina.nombre|default:'Todas' }}</strong></span>
+            <span>Tipo de cobro: <strong>{{ filtros.modalidad_texto }}</strong></span>
+            <span>Registros: <strong>{{ resumen.general.n }}</strong></span>
+        </div>
+
+        <div class="kpis">
+            <div class="kpi"><span>Total producido</span><strong>{{ resumen.general.total_texto }}</strong></div>
+            <div class="kpi"><span>Tiempo de láser</span><strong>{{ resumen.general.horas }}</strong></div>
+            <div class="kpi"><span>Piezas</span><strong>{{ resumen.general.piezas }}</strong></div>
+            <div class="kpi"><span>Por tiempo / fijo</span><strong>{{ resumen.tiempo.total_texto }}</strong> <small>/ {{ resumen.fijo.total_texto }}</small></div>
+        </div>
+
+        <table>
+            <thead>
+                <tr><th>Fecha</th><th>Máquina</th><th>Descripción / pieza</th><th>Modalidad</th><th class="num">Cant.</th><th class="num">Tiempo</th><th class="num">Tarifa / P.U.</th><th class="num">Subtotal</th></tr>
+            </thead>
+            <tbody>
+                {% for r in registros %}
+                <tr>
+                    <td>{{ r.creado_en|date:'d/m/Y g:i a' }}</td>
+                    <td>{{ r.maquina_nombre }}</td>
+                    <td>{{ r.descripcion }}</td>
+                    <td>{{ r.get_modalidad_display }}</td>
+                    <td class="num">{{ r.cantidad }}</td>
+                    <td class="num">{% if r.segundos_totales %}{{ r.minutos_texto }}{% else %}—{% endif %}</td>
+                    <td class="num">{{ r.precio_texto }}</td>
+                    <td class="num">{{ r.total_texto }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="vacio">No hay producción en este periodo.</td></tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                {% if not filtros.modalidad %}
+                <tr><td colspan="7" class="num">Maquila por tiempo ({{ resumen.tiempo.horas }})</td><td class="num">{{ resumen.tiempo.total_texto }}</td></tr>
+                <tr><td colspan="7" class="num">Piezas de precio fijo ({{ resumen.fijo.piezas }} pzas)</td><td class="num">{{ resumen.fijo.total_texto }}</td></tr>
+                {% endif %}
+                <tr class="total"><td colspan="7" class="num">TOTAL</td><td class="num">{{ resumen.general.total_texto }}</td></tr>
+            </tfoot>
+        </table>
+
+        <footer>
+            <span>Control Láser · uso interno</span>
+            <span>{{ resumen.general.piezas }} piezas · {{ resumen.general.horas }}</span>
+        </footer>
+    </main>
+</body>
+</html>

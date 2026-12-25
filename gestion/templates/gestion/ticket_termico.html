@@ -127,6 +127,13 @@
                 localStorage.setItem('acrylitec-impresora', JSON.stringify(cfg));
             } catch (e) {}
         })();
+        // Los botones 80/58 mm conservan los demás parámetros (ej. el periodo del corte láser)
+        document.querySelectorAll('.barra a[data-ancho]').forEach(function (a) {
+            var u = new URL(window.location.href);
+            u.searchParams.set('ancho', a.dataset.ancho);
+            u.searchParams.set('sin_imprimir', '1');
+            a.href = u.pathname + u.search;
+        });
         // Abrir el diálogo de impresión en cuanto cargue el logo (salvo ?sin_imprimir=1)
         if ("{{ imprimir|yesno:'1,' }}" === '1') {
             window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 150); });

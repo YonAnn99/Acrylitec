@@ -22,6 +22,9 @@
             <i class="bi bi-sliders2"></i> Filtros <span class="filter-count" id="filtrosActivos" hidden>0</span>
         </button>
         {% endif %}
+        {% if puede.ver_mercado_libre %}
+        <a href="{% url 'lista_precios_ml' %}" class="btn"><span class="ml-dot" aria-hidden="true"></span> Lista Mercado Libre</a>
+        {% endif %}
         <a href="{% url 'crear_producto' %}" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Nuevo producto</a>
     </div>
 </header>

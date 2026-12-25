@@ -134,18 +134,103 @@
             font-size: clamp(2rem, 4vw, 4rem);
             margin: 16px 0 8px;
         }
+        /* ── Paquetes de Mercado Libre ── */
+        .ml-monitor {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 26vw), 1fr));
+            gap: 1vw;
+            flex-shrink: 0;
+        }
+        .ml-card {
+            display: flex;
+            flex-direction: column;
+            background: var(--clr-surface);
+            border: 3px solid #FFE600;
+            border-radius: 20px;
+            overflow: hidden;
+            animation: rise 640ms var(--ease-out) backwards;
+            animation-delay: calc(var(--i, 0) * 80ms);
+        }
+        .ml-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 0.7vw 1.2vw;
+            background: #FFE600;
+            color: #111;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            font-size: clamp(0.85rem, 1vw, 1.2rem);
+        }
+        .ml-card-limite { text-align: right; line-height: 1.1; }
+        .ml-card-limite small { display: block; font-size: 0.7em; font-weight: 700; letter-spacing: 0.08em; }
+        .ml-card-limite strong { font-family: var(--font-mono); font-size: 1.6em; white-space: nowrap; }
+        .monitor.con-ml { overflow-y: auto; }
+        .monitor.con-ml .monitor-list { flex: 1 0 auto; overflow: visible; }
+        .ml-card-body { padding: 1.1vw 1.2vw; display: flex; flex-direction: column; gap: 0.6vw; flex: 1; }
+        .ml-card-prod { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+        .ml-card-prod span { font-size: clamp(1.2rem, 1.9vw, 2.2rem); font-weight: 600; line-height: 1.15; }
+        .ml-card-prod strong { font-family: var(--font-mono); font-size: clamp(1.3rem, 2.1vw, 2.4rem); white-space: nowrap; }
+        .ml-card-cant { font-size: clamp(0.85rem, 1vw, 1.15rem); color: var(--clr-text-muted); letter-spacing: 0.06em; text-transform: uppercase; }
+        .ml-card-notas { font-size: clamp(0.95rem, 1.2vw, 1.4rem); padding: 0.5vw 0.8vw; border-radius: 10px; background: var(--clr-surface-alt); }
+        .ml-card-ref { font-size: clamp(0.8rem, 0.95vw, 1.05rem); color: var(--clr-text-muted); }
+        .ml-card form { display: flex; gap: 0.6vw; padding: 0 1.2vw 1.1vw; }
+        .ml-card form .btn { flex: 1; min-height: 3.2em; font-size: clamp(0.95rem, 1.15vw, 1.35rem); font-weight: 600; }
+        .ml-card.is-urgente { border-color: #FF8A00; box-shadow: 0 0 0 4px rgba(255, 138, 0, .25); }
+        .ml-card.is-urgente .ml-card-head { background: #FF8A00; }
+        .ml-card.is-vencido { border-color: #E5484D; box-shadow: 0 0 0 4px rgba(229, 72, 77, .3); animation: rise 640ms var(--ease-out) backwards, ml-pulso 1.6s ease-in-out infinite; }
+        .ml-card.is-vencido .ml-card-head { background: #E5484D; color: #fff; }
+        .ml-card.is-listo { border-color: var(--clr-success); opacity: .85; }
+        .ml-card.is-listo .ml-card-head { background: var(--clr-success); color: #fff; }
+        .ml-alerta { background: #111; color: #FFE600; border-radius: 6px; padding: 0.15em 0.5em; margin-left: 0.5em; }
+        @keyframes ml-pulso { 50% { box-shadow: 0 0 0 10px rgba(229, 72, 77, .12); } }
+        @media (prefers-reduced-motion: reduce) { .ml-card.is-vencido { animation: none; } }
+        .monitor-empty.is-compacto { flex: 0 0 auto; padding: 1vw 0; }
+        .monitor-empty.is-compacto i { font-size: 2.5rem; }
+        .monitor-empty.is-compacto h2 { font-size: 1.75rem; margin: 6px 0 0; }
     </style>
 </head>
 
 <body>
-    <div class="monitor">
+    <div class="monitor {% if paquetes_ml %}con-ml{% endif %}">
         <header class="monitor-header">
             <div>
                 <h1 class="monitor-title">Monitor de producción</h1>
-                <div class="monitor-sub"><span class="live-dot"></span> {{ pedidos_activos|length }} pedido{{ pedidos_activos|length|pluralize }} en taller · se actualiza cada 30 s</div>
+                <div class="monitor-sub"><span class="live-dot"></span> {{ pedidos_activos|length }} pedido{{ pedidos_activos|length|pluralize }} en taller{% if paquetes_ml %} · {{ ml_pendientes }} paquete{{ ml_pendientes|pluralize }} de Mercado Libre por empacar{% endif %} · se actualiza cada 30 s</div>
             </div>
             <div class="monitor-clock" id="reloj"></div>
         </header>
+
+        {% if paquetes_ml %}
+        <section class="ml-monitor" aria-label="Paquetes de Mercado Libre">
+            {% for v in paquetes_ml %}
+            <article class="ml-card {% if v.estado_envio == 'empaquetado' %}is-listo{% elif v.urgencia %}is-{{ v.urgencia }}{% endif %}" data-i="{{ forloop.counter0 }}">
+                <header class="ml-card-head">
+                    <span>MERCADO LIBRE · {% if v.estado_envio == 'empaquetado' %}LISTO{% else %}EMPAQUE{% endif %}{% if v.urgencia == 'vencido' %}<span class="ml-alerta">VENCIDO</span>{% elif v.urgencia == 'urgente' %}<span class="ml-alerta">URGENTE</span>{% endif %}</span>
+                    <span class="ml-card-limite"><small>ENVIAR ANTES DE</small><strong>{{ v.ml_limite_envio|date:"g:i a"|default:"—" }}</strong>{% if v.otro_dia %}<small>{{ v.ml_limite_envio|date:"j M" }}</small>{% endif %}</span>
+                </header>
+                <div class="ml-card-body">
+                    {% for nombre, cantidad in v.renglones %}
+                    <div class="ml-card-prod"><span>{{ nombre }}</span><strong>× {{ cantidad }}</strong></div>
+                    {% endfor %}
+                    <div class="ml-card-cant">Cantidad: {{ v.piezas }} pieza{{ v.piezas|pluralize }}</div>
+                    {% if v.ml_notas %}<div class="ml-card-notas"><i class="bi bi-sticky"></i> {{ v.ml_notas }}</div>{% endif %}
+                    {% if v.ml_referencia %}<div class="ml-card-ref">{{ v.ml_referencia }}</div>{% endif %}
+                </div>
+                <form method="post" action="{% url 'cambiar_envio' v.id_venta %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="volver" value="{% url 'pantalla_pendientes' %}">
+                    {% if v.estado_envio == 'pendiente_empaque' %}
+                    <button type="submit" name="estado" value="empaquetado" class="btn btn-primary"><i class="bi bi-box-seam"></i> Empaquetado</button>
+                    {% else %}
+                    <button type="submit" name="estado" value="enviado" class="btn btn-primary"><i class="bi bi-truck"></i> Entregado a paquetería</button>
+                    {% endif %}
+                </form>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
 
         {% if pedidos_activos %}
         <main class="monitor-list">
@@ -168,11 +253,11 @@
             {% endfor %}
         </main>
         {% else %}
-        <main class="monitor-empty">
+        <main class="monitor-empty {% if paquetes_ml %}is-compacto{% endif %}">
             <div>
                 <i class="bi bi-check2-circle"></i>
                 <h2>Taller libre</h2>
-                <p style="font-size: clamp(1rem, 1.5vw, 1.75rem);">No hay pedidos pendientes de fabricación.</p>
+                {% if not paquetes_ml %}<p style="font-size: clamp(1rem, 1.5vw, 1.75rem);">No hay pedidos pendientes de fabricación.</p>{% endif %}
             </div>
         </main>
         {% endif %}

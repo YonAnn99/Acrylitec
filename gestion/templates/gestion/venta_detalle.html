@@ -8,6 +8,7 @@
         <a class="page-eyebrow" href="{% url 'lista_ventas' %}"><i class="bi bi-chevron-left"></i> Ventas</a>
         <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
             <h1 class="page-title">VTA-{{ venta.id_venta|stringformat:"04d" }}</h1>
+            {% if venta.es_mercado_libre %}<span class="ml-badge">Mercado Libre</span>{% endif %}
             {% if venta.estatus == 'cotizacion' %}<span class="badge tag-cotizacion">Cotización</span>
             {% elif venta.estatus == 'en_produccion' %}<span class="badge tag-en_produccion">En producción</span>
             {% elif venta.estatus == 'pagada' %}<span class="badge tag-pagada">Pagada</span>
@@ -19,7 +20,7 @@
     </div>
     <div class="page-actions">
         {% if editable %}
-        <a href="{% url 'editar_venta' venta.id_venta %}" class="btn"><i class="bi bi-pencil"></i> Editar venta</a>
+        <a href="{% if venta.es_mercado_libre %}{% url 'editar_paquete_ml' venta.id_venta %}{% else %}{% url 'editar_venta' venta.id_venta %}{% endif %}" class="btn"><i class="bi bi-pencil"></i> {% if venta.es_mercado_libre %}Editar paquete{% else %}Editar venta{% endif %}</a>
         {% endif %}
         <button onclick="imprimirTicket()" class="btn" type="button">
             <i class="bi bi-file-earmark-text"></i> Imprimir hoja
@@ -27,9 +28,11 @@
         <button onclick="imprimirTicketTermico()" class="btn" type="button">
             <i class="bi bi-printer"></i> Imprimir ticket
         </button>
+        {% if not venta.es_mercado_libre %}
         <button onclick="compartirWhatsAppImagen()" class="btn btn-primary" id="btn-whatsapp" type="button">
             <i class="bi bi-whatsapp"></i> Enviar por WhatsApp
         </button>
+        {% endif %}
     </div>
 </header>
 
@@ -197,6 +200,16 @@
 
     <!-- Gestión (solo pantalla) -->
     <div class="no-print" style="flex: 2 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px;">
+        {% if venta.es_mercado_libre %}
+        {% include 'gestion/_ml_envio.html' %}
+        <section class="card" aria-labelledby="tituloCobro">
+            <div class="card-header"><span id="tituloCobro">Cobro</span></div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 6px;">
+                <span class="kpi-value" style="font-size: 2rem;">${{ venta.total_calculado|floatformat:2 }}</span>
+                <span class="text-muted" style="font-size: 0.8125rem;">Lo cobra Mercado Libre · precios de la lista de Mercado Libre congelados al registrar.</span>
+            </div>
+        </section>
+        {% else %}
         <section class="card" aria-labelledby="tituloCobro">
             <div class="card-header"><span id="tituloCobro">Cobro</span></div>
             <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
@@ -260,6 +273,7 @@
                 </form>
             </div>
         </section>
+        {% endif %}
     </div>
 </div>
 

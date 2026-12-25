@@ -1,0 +1,175 @@
+{% extends 'gestion/base.html' %}
+{% load static %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <a class="page-eyebrow" href="{% url 'laser_registro' %}"><i class="bi bi-chevron-left"></i> Control Láser</a>
+        <h1 class="page-title">Historial y cortes</h1>
+        <p class="page-subtitle">{{ filtros.texto }}{% if filtros.maquina %} · {{ filtros.maquina.nombre }}{% endif %}{% if filtros.modalidad %} · {{ filtros.modalidad_texto }}{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{% url 'laser_reporte' %}?{{ query }}" target="_blank" rel="noopener" class="btn"><i class="bi bi-file-earmark-text"></i> Imprimir hoja</a>
+        <button type="button" class="btn btn-primary" id="laserImprimirTicket"><i class="bi bi-printer"></i> Imprimir ticket</button>
+    </div>
+</header>
+
+<form class="card laser-filtros" method="get" id="laserFiltros">
+    <div class="card-body">
+        <div class="laser-periodos" role="group" aria-label="Periodo">
+            {% for clave, nombre in periodos %}
+            <label class="chip {% if filtros.periodo == clave %}active{% endif %}">
+                <input type="radio" name="periodo" value="{{ clave }}" {% if filtros.periodo == clave %}checked{% endif %} class="visually-hidden">{{ nombre }}
+            </label>
+            {% endfor %}
+        </div>
+        <div class="laser-campos">
+            <div class="laser-rango" {% if filtros.periodo != 'rango' %}hidden{% endif %}>
+                <div>
+                    <label class="form-label" for="fDesde">Desde</label>
+                    <input type="date" id="fDesde" name="desde" class="form-control" value="{{ filtros.desde|date:'Y-m-d' }}">
+                </div>
+                <div>
+                    <label class="form-label" for="fHasta">Hasta</label>
+                    <input type="date" id="fHasta" name="hasta" class="form-control" value="{{ filtros.hasta|date:'Y-m-d' }}">
+                </div>
+            </div>
+            <div>
+                <label class="form-label" for="fMaquina">Máquina</label>
+                <select id="fMaquina" name="maquina" class="form-select">
+                    <option value="">Todas</option>
+                    {% for m in maquinas %}<option value="{{ m.id_maquina }}" {% if filtros.maquina.id_maquina == m.id_maquina %}selected{% endif %}>{{ m.nombre }}{% if not m.activa %} (inactiva){% endif %}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="fModalidad">Tipo de cobro</label>
+                <select id="fModalidad" name="modalidad" class="form-select">
+                    <option value="">Todos</option>
+                    <option value="tiempo" {% if filtros.modalidad == 'tiempo' %}selected{% endif %}>Por tiempo</option>
+                    <option value="fijo" {% if filtros.modalidad == 'fijo' %}selected{% endif %}>Precio fijo</option>
+                </select>
+            </div>
+        </div>
+        <noscript><button class="btn" type="submit">Aplicar</button></noscript>
+    </div>
+</form>
+
+<section class="dashboard-kpis laser-kpis" aria-label="Resumen del periodo">
+    <div class="kpi-card kpi-card--success">
+        <div class="kpi-value">{{ resumen.general.total_texto }}</div>
+        <div class="kpi-label">Total producido</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-value">{{ resumen.general.horas }}</div>
+        <div class="kpi-label">Tiempo total de láser</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-value">{{ resumen.general.piezas }}</div>
+        <div class="kpi-label">Piezas cortadas</div>
+    </div>
+    <div class="kpi-card kpi-card--info laser-desglose">
+        <div><span>Por tiempo <small class="text-muted">· {{ resumen.tiempo.horas }}</small></span><strong>{{ resumen.tiempo.total_texto }}</strong></div>
+        <div><span>Precio fijo <small class="text-muted">· {{ resumen.fijo.piezas }} pzas</small></span><strong>{{ resumen.fijo.total_texto }}</strong></div>
+        <div class="kpi-label">Desglose</div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <span>Registros</span>
+        <span class="card-hint text-num">{{ pagina.paginator.count }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table laser-tabla">
+            <thead>
+                <tr>
+                    <th>Fecha</th><th>Máquina</th><th>Descripción / pieza</th><th>Modalidad</th>
+                    <th class="text-end">Cantidad</th><th>Tiempo total</th>
+                    <th class="text-end">Tarifa / P.U.</th><th class="text-end">Subtotal</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in pagina %}
+                <tr>
+                    <td class="text-num">{{ r.creado_en|date:'d/m/Y g:i a' }}</td>
+                    <td>{{ r.maquina_nombre }}</td>
+                    <td style="white-space: normal;">{{ r.descripcion }}{% if r.creado_por %}<div class="text-muted" style="font-size: 0.75rem;">{{ r.creado_por.get_full_name|default:r.creado_por.username }}</div>{% endif %}</td>
+                    <td>{% if r.modalidad == 'tiempo' %}<span class="badge tag-en_produccion">Por tiempo</span>{% else %}<span class="badge tag-pagada">Precio fijo</span>{% endif %}</td>
+                    <td class="text-num text-end">{{ r.cantidad }}</td>
+                    <td class="text-num" style="white-space: nowrap;" {% if r.segundos_totales %}title="{{ r.minutos_texto }}"{% endif %}>{% if r.segundos_totales %}{{ r.horas_texto }}{% else %}—{% endif %}</td>
+                    <td class="text-num text-end">{{ r.precio_texto }}</td>
+                    <td class="text-num text-end" style="font-weight: 600;">{{ r.total_texto }}</td>
+                    <td class="laser-acciones-fila">
+                        <a href="{% url 'laser_editar' r.id_registro %}?volver={{ volver|urlencode }}" class="btn btn-sm btn-icon" title="Editar" aria-label="Editar registro"><i class="bi bi-pencil"></i></a>
+                        <form method="post" action="{% url 'laser_eliminar' r.id_registro %}" class="d-inline" data-confirmar>
+                            {% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}">
+                            <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Eliminar" aria-label="Eliminar registro"><i class="bi bi-trash3"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="text-center text-muted" style="padding: 28px;">No hay producción en este periodo.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if pagina.has_other_pages %}
+    <div class="card-body laser-paginas">
+        {% if pagina.has_previous %}<a class="btn btn-sm" href="?{{ query }}&amp;page={{ pagina.previous_page_number }}">‹ Anterior</a>{% endif %}
+        <span class="text-muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+        {% if pagina.has_next %}<a class="btn btn-sm" href="?{{ query }}&amp;page={{ pagina.next_page_number }}">Siguiente ›</a>{% endif %}
+    </div>
+    {% endif %}
+</section>
+
+<!-- Confirmar antes de eliminar (sin diálogos del navegador) -->
+<div class="modal fade" id="modalEliminar" tabindex="-1" aria-labelledby="tituloEliminar" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title fs-6" id="tituloEliminar">¿Eliminar este registro?</h2></div>
+            <div class="modal-body">Se borra del historial y de los cortes. No se puede deshacer.</div>
+            <div class="modal-footer">
+                <button type="button" class="btn" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-danger" id="confirmarEliminar">Eliminar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const filtros = document.getElementById('laserFiltros');
+    filtros.addEventListener('change', function (e) {
+        if (e.target.name === 'periodo') {
+            filtros.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.contains(e.target)));
+            const rango = e.target.value === 'rango';
+            filtros.querySelector('.laser-rango').hidden = !rango;
+            if (rango) return;  // espera a que elija las fechas
+        }
+        filtros.submit();
+    });
+
+    // Eliminar con confirmación propia
+    let pendiente = null;
+    const modal = new bootstrap.Modal(document.getElementById('modalEliminar'));
+    document.querySelectorAll('form[data-confirmar]').forEach(f => f.addEventListener('submit', function (e) {
+        if (f.dataset.ok) return;
+        e.preventDefault();
+        pendiente = f;
+        modal.show();
+    }));
+    document.getElementById('confirmarEliminar').addEventListener('click', function () {
+        if (!pendiente) return;
+        pendiente.dataset.ok = '1';
+        pendiente.submit();
+    });
+
+    // Ticket del corte con la impresora de este equipo
+    const query = "{{ query|escapejs }}";
+    document.getElementById('laserImprimirTicket').addEventListener('click', function () {
+        const html = "{% url 'laser_ticket' %}", json = "{% url 'laser_ticket_json' %}";
+        if (window.AcryImpresora && AcryImpresora.imprimirTicket) AcryImpresora.imprimirTicket(html, json, query);
+        else window.open(html + '?' + query, '_blank');
+    });
+});
+</script>
+{% endblock %}

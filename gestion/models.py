@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Clientes(models.Model):
@@ -107,6 +108,10 @@ class Productos(models.Model):
     foto = models.CharField(max_length=255, blank=True, null=True)
     stock_actual = models.IntegerField(default=0, verbose_name="Stock Actual")
     stock_minimo = models.IntegerField(default=0, verbose_name="Stock Mínimo")
+    # Lista de precios de Mercado Libre (independiente del precio de mostrador)
+    en_mercado_libre = models.BooleanField(default=False)
+    precio_ml = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    sku_ml = models.CharField(max_length=80, blank=True, default='')
 
     def __str__(self):
         return self.nombre or "Sin nombre"
@@ -175,6 +180,7 @@ class Ventas(models.Model):
         ('efectivo', 'Efectivo'),
         ('tarjeta', 'Tarjeta'),
         ('transferencia', 'Transferencia'),
+        ('mercado_libre', 'Mercado Libre'),
     ]
     creado_en = models.DateTimeField(auto_now_add=True, null=True, blank=True, verbose_name="Fecha y hora de registro")
     atendio = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -182,6 +188,23 @@ class Ventas(models.Model):
     forma_pago = models.CharField(max_length=20, choices=FORMA_PAGO_CHOICES, blank=True, default='', verbose_name="Forma de pago")
     # Código secreto para la página pública del pedido (QR del ticket); se genera al usarse
     token_publico = models.CharField(max_length=32, blank=True, default='', db_index=True)
+
+    # ── Canal de venta: mostrador/taller o paquete de Mercado Libre ──
+    CANALES = [('directo', 'Venta directa / taller'), ('mercado_libre', 'Mercado Libre')]
+    ESTADOS_ENVIO = [
+        ('pendiente_empaque', 'Pendiente de empaque'),
+        ('empaquetado', 'Empaquetado / listo'),
+        ('enviado', 'Enviado'),
+    ]
+    canal = models.CharField(max_length=20, choices=CANALES, default='directo', db_index=True)
+    ml_referencia = models.CharField(max_length=120, blank=True, default='')   # folio de envío o apodo
+    ml_limite_envio = models.DateTimeField(blank=True, null=True)
+    ml_notas = models.TextField(blank=True, default='')
+    estado_envio = models.CharField(max_length=20, choices=ESTADOS_ENVIO, blank=True, default='')
+
+    @property
+    def es_mercado_libre(self):
+        return self.canal == 'mercado_libre'
 
     def __str__(self):
         cliente = self.id_cliente.nombre if self.id_cliente else "Público"
@@ -242,6 +265,8 @@ class DetalleVenta(models.Model):
     cantidad = models.IntegerField(default=1)
     largo_pza = models.DecimalField(max_digits=10, decimal_places=2)
     ancho_pza = models.DecimalField(max_digits=10, decimal_places=2)
+    # Alto opcional: vacío = placa plana; con valor = caja o exhibidor
+    alto_pza = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     espesor_mm = models.DecimalField(max_digits=5, decimal_places=2)
     minutos_lazer = models.IntegerField(default=0)
     
@@ -273,6 +298,7 @@ class PermisoSistema(models.Model):
             ('eliminar_productos', 'Eliminar productos'),
             ('eliminar_clientes', 'Eliminar clientes'),
             ('eliminar_materiales', 'Eliminar materiales'),
+            ('ver_mercado_libre', 'Mercado Libre: lista de precios, montos y reportes'),
         ]
 
 
@@ -483,3 +509,115 @@ class EventoCatalogo(models.Model):
         db_table = 'catalogo_evento'
         verbose_name = 'Evento del catálogo'
         verbose_name_plural = 'Eventos del catálogo'
+
+
+# ── Control Láser (producción y maquila interna) ──
+# No crea ventas ni toca inventario. El cajero solo registra; los montos son del admin.
+
+class TarifaLaser(models.Model):
+    id_tarifa = models.AutoField(primary_key=True)
+    nombre = models.CharField(max_length=80)
+    precio_minuto = models.DecimalField(max_digits=8, decimal_places=2)
+    predeterminada = models.BooleanField(default=False)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'tarifa_laser'
+        ordering = ['-predeterminada', 'nombre']
+
+    def __str__(self):
+        return self.nombre
+
+    def save(self, *args, **kwargs):
+        if self.predeterminada:
+            self.activa = True
+        super().save(*args, **kwargs)
+        if self.predeterminada:  # solo una predeterminada
+            TarifaLaser.objects.exclude(pk=self.pk).filter(predeterminada=True).update(predeterminada=False)
+
+    @classmethod
+    def predeterminada_actual(cls):
+        return (cls.objects.filter(activa=True, predeterminada=True).first()
+                or cls.objects.filter(activa=True).first())
+
+
+class PiezaLaser(models.Model):
+    id_pieza = models.AutoField(primary_key=True)
+    nombre = models.CharField(max_length=120)
+    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+    segundos_estimados = models.PositiveIntegerField(null=True, blank=True)  # solo informativo
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'pieza_laser'
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class MaquinaLaser(models.Model):
+    id_maquina = models.AutoField(primary_key=True)
+    nombre = models.CharField(max_length=60)
+    activa = models.BooleanField(default=True)
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'maquina_laser'
+        ordering = ['orden', 'nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class RegistroLaser(models.Model):
+    MODALIDADES = [('tiempo', 'Por tiempo'), ('fijo', 'Precio fijo')]
+
+    id_registro = models.AutoField(primary_key=True)
+    creado_en = models.DateTimeField(default=timezone.now, db_index=True)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, models.SET_NULL, null=True, blank=True, related_name='registros_laser')
+    maquina = models.ForeignKey(MaquinaLaser, models.SET_NULL, null=True, blank=True)
+    maquina_nombre = models.CharField(max_length=60)            # copia: no cambia si renombran la máquina
+    modalidad = models.CharField(max_length=10, choices=MODALIDADES)
+    descripcion = models.CharField(max_length=200)              # en "fijo", el nombre de la pieza
+    pieza = models.ForeignKey(PiezaLaser, models.SET_NULL, null=True, blank=True)
+    cantidad = models.PositiveIntegerField()
+    segundos_por_pieza = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    segundos_totales = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    tarifa = models.ForeignKey(TarifaLaser, models.SET_NULL, null=True, blank=True)
+    precio_aplicado = models.DecimalField(max_digits=10, decimal_places=2)  # $/min o precio unitario
+    total = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        db_table = 'registro_laser'
+        ordering = ['-creado_en', '-id_registro']
+
+    def __str__(self):
+        return f'{self.descripcion} x{self.cantidad}'
+
+    @property
+    def minutos_texto(self):
+        return tiempo_laser_texto(self.segundos_totales)
+
+    @property
+    def horas_texto(self):
+        """4500 segundos → '1 h 15 min'."""
+        return tiempo_laser_texto(self.segundos_totales).split('(')[-1].rstrip(')')
+
+    @property
+    def precio_texto(self):
+        return f'${self.precio_aplicado:,.2f}' + ('/min' if self.modalidad == 'tiempo' else '')
+
+    @property
+    def total_texto(self):
+        return f'${self.total:,.2f}'
+
+
+def tiempo_laser_texto(segundos):
+    """4500 segundos → '75.00 min (1 h 15 min)'."""
+    minutos = Decimal(segundos or 0) / 60
+    redondo = int(minutos.quantize(Decimal('1'), rounding='ROUND_HALF_UP'))
+    h, m = divmod(redondo, 60)
+    partes = f'{h} h {m} min' if h else f'{m} min'
+    return f"{minutos.quantize(Decimal('0.01')):,.2f} min ({partes})"
+

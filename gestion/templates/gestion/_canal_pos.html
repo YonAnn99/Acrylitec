@@ -1,0 +1,5 @@
+{# Selector de canal arriba del Punto de venta: venta normal o paquete de Mercado Libre #}
+<nav class="seg canal-pos" aria-label="Tipo de pedido">
+    <a href="{% url 'nuevo_pedido' %}" class="btn {% if canal == 'directo' %}active{% endif %}" {% if canal == 'directo' %}aria-current="page"{% endif %}><i class="bi bi-shop"></i> Venta normal / taller</a>
+    <a href="{% url 'paquete_ml' %}" class="btn canal-ml {% if canal == 'mercado_libre' %}active{% endif %}" {% if canal == 'mercado_libre' %}aria-current="page"{% endif %}><span class="ml-dot" aria-hidden="true"></span> Paquete Mercado Libre</a>
+</nav>

@@ -398,17 +398,24 @@
         });
     }
 
-    function imprimirVenta(id, opciones) {
+    // Cualquier ticket con el formato de _ticket_datos(): HTML para la impresora del
+    // sistema y JSON para Bluetooth/USB. `query` son filtros extra (ej. el periodo).
+    function imprimirTicket(urlHtml, urlJson, query, opciones) {
         opciones = opciones || {};
         var c = config();
-        var base = '/ventas/' + encodeURIComponent(id) + '/ticket';
+        var extra = query ? '&' + query : '';
         if (c.conexion === 'sistema') {
-            var url = base + '/?ancho=' + c.ancho + '&copias=' + c.copias;
+            var url = urlHtml + '?ancho=' + c.ancho + '&copias=' + c.copias + extra;
             if (opciones.automatico) imprimirEnIframe(url + '&en_marco=1');
             else window.open(url, '_blank');
             return Promise.resolve();
         }
-        return imprimirDirecto(base + '.json', c, !opciones.automatico);
+        return imprimirDirecto(urlJson + (query ? '?' + query : ''), c, !opciones.automatico);
+    }
+
+    function imprimirVenta(id, opciones) {
+        var base = '/ventas/' + encodeURIComponent(id) + '/ticket';
+        return imprimirTicket(base + '/', base + '.json', '', opciones);
     }
 
     function imprimirPrueba() {
@@ -428,6 +435,7 @@
         escpos: escpos,
         codificar: codificar,
         imprimirVenta: imprimirVenta,
+        imprimirTicket: imprimirTicket,
         imprimirPrueba: imprimirPrueba,
         elegirBluetooth: elegirBluetooth,
         olvidarBluetooth: olvidarBluetooth,

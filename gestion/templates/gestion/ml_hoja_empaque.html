@@ -1,0 +1,33 @@
+{% extends 'gestion/base.html' %}
+{% block title %}VTA-{{ venta.id_venta|stringformat:"04d" }} · Mercado Libre — Acrylitec{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <a class="page-eyebrow" href="{% url 'lista_ventas' %}"><i class="bi bi-chevron-left"></i> Ventas</a>
+        <h1 class="page-title">VTA-{{ venta.id_venta|stringformat:"04d" }} <span class="ml-badge">Mercado Libre</span></h1>
+        <p class="page-subtitle">Paquete registrado el {{ venta.creado_en|date:"j \d\e F \a \l\a\s g:i a" }}{% if venta.atendio %} por {{ venta.atendio.get_full_name|default:venta.atendio.username }}{% endif %}</p>
+    </div>
+    <div class="page-actions">
+        {% if editable %}<a href="{% url 'editar_paquete_ml' venta.id_venta %}" class="btn"><i class="bi bi-pencil"></i> Editar paquete</a>{% endif %}
+    </div>
+</header>
+<div class="pos-layout">
+    <section class="card" style="flex: 3 1 520px; min-width: 0;" aria-labelledby="tituloContenido">
+        <div class="card-header"><span id="tituloContenido">Contenido del paquete</span></div>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Producto</th><th class="text-end" style="width: 120px;">Cantidad</th></tr></thead>
+                <tbody>
+                    {% for d in detalles %}
+                    <tr>
+                        <td style="white-space: normal;"><strong>{{ d.id_producto.nombre }}</strong>{% if d.id_producto.sku_ml %}<div class="text-muted" style="font-size: .8125rem;">{{ d.id_producto.sku_ml }}</div>{% endif %}</td>
+                        <td class="text-end text-num" style="font-size: 1.25rem; font-weight: 600;">{{ d.cantidad }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <div style="flex: 2 1 340px; min-width: 0;">{% include 'gestion/_ml_envio.html' %}</div>
+</div>
+{% endblock %}

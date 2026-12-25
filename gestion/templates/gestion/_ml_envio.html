@@ -1,0 +1,29 @@
+{# Panel de envío de Mercado Libre (detalle y hoja de empaque). Sin montos. #}
+<section class="card ml-envio-card" aria-labelledby="tituloEnvio">
+    <div class="card-header">
+        <span id="tituloEnvio"><span class="ml-badge">Mercado Libre</span> Envío</span>
+        <span class="badge ml-estado ml-estado-{{ venta.estado_envio|default:'pendiente_empaque' }}">{{ venta.get_estado_envio_display|default:'Pendiente de empaque' }}</span>
+    </div>
+    <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <dl class="calc-list m-0">
+            <div><dt>Enviar antes de</dt><dd class="text-num {% if urgencia %}ml-urge-{{ urgencia }}{% endif %}">{{ venta.ml_limite_envio|date:"g:i a · j M"|default:"—" }}{% if urgencia == 'vencido' %} · vencido{% elif urgencia == 'urgente' %} · por vencer{% endif %}</dd></div>
+            {% if venta.ml_referencia %}<div><dt>Folio / comprador</dt><dd>{{ venta.ml_referencia }}</dd></div>{% endif %}
+        </dl>
+        {% if venta.ml_notas %}<div class="ml-notas"><i class="bi bi-sticky"></i> {{ venta.ml_notas|linebreaksbr }}</div>{% endif %}
+        <form method="post" action="{% url 'cambiar_envio' venta.id_venta %}" class="ml-acciones">
+            {% csrf_token %}
+            <input type="hidden" name="volver" value="{{ request.get_full_path }}">
+            {% if venta.estado_envio != 'enviado' %}
+                {% if venta.estado_envio != 'empaquetado' %}
+                <button type="submit" name="estado" value="empaquetado" class="btn btn-primary"><i class="bi bi-box-seam"></i> Empaquetado / listo</button>
+                {% endif %}
+                <button type="submit" name="estado" value="enviado" class="btn {% if venta.estado_envio == 'empaquetado' %}btn-primary{% endif %}"><i class="bi bi-truck"></i> Entregado a paquetería</button>
+            {% endif %}
+            {% if venta.estado_envio == 'empaquetado' %}
+            <button type="submit" name="estado" value="pendiente_empaque" class="btn btn-sm"><i class="bi bi-arrow-counterclockwise"></i> Volver a pendiente</button>
+            {% elif venta.estado_envio == 'enviado' %}
+            <button type="submit" name="estado" value="empaquetado" class="btn btn-sm"><i class="bi bi-arrow-counterclockwise"></i> No se ha enviado</button>
+            {% endif %}
+        </form>
+    </div>
+</section>

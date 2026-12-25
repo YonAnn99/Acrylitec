@@ -10,6 +10,7 @@
         <h1 class="page-title">Ventas</h1>
     </div>
     <div class="page-actions">
+        <a href="{% url 'paquete_ml' %}" class="btn"><span class="ml-dot" aria-hidden="true"></span> Paquete Mercado Libre</a>
         <a href="{% url 'nuevo_pedido' %}" class="btn btn-primary">
             <i class="bi bi-plus-lg"></i> Nuevo pedido
         </a>
@@ -41,6 +42,66 @@
         <span class="kpi-value">{{ resumen.entregadas }}</span>
     </div>
 </section>
+
+<!-- Filtros: canal, periodo y estado de envío -->
+<form class="card laser-filtros ventas-filtros" method="get" id="ventasFiltros" aria-label="Filtrar ventas">
+    <div class="card-body">
+        <div class="laser-periodos" role="group" aria-label="Periodo">
+            {% for clave, nombre in periodos %}
+            <label class="chip {% if filtros.periodo == clave %}active{% endif %}">
+                <input type="radio" name="periodo" value="{{ clave }}" {% if filtros.periodo == clave %}checked{% endif %} class="visually-hidden">{{ nombre }}
+            </label>
+            {% endfor %}
+        </div>
+        <div class="laser-campos">
+            <div class="laser-rango" {% if filtros.periodo != 'rango' %}hidden{% endif %}>
+                <div>
+                    <label class="form-label" for="fDesde">Desde</label>
+                    <input type="date" id="fDesde" name="desde" class="form-control" value="{{ filtros.desde|date:'Y-m-d' }}">
+                </div>
+                <div>
+                    <label class="form-label" for="fHasta">Hasta</label>
+                    <input type="date" id="fHasta" name="hasta" class="form-control" value="{{ filtros.hasta|date:'Y-m-d' }}">
+                </div>
+            </div>
+            <div>
+                <label class="form-label" for="fCanal">Canal de venta</label>
+                <select id="fCanal" name="canal" class="form-select">
+                    {% for clave, nombre in canales %}<option value="{{ clave }}" {% if filtros.canal == clave %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            {% if filtros.canal == 'mercado_libre' %}
+            <div>
+                <label class="form-label" for="fEnvio">Estado de envío</label>
+                <select id="fEnvio" name="envio" class="form-select">
+                    <option value="">Todos</option>
+                    {% for clave, nombre in estados_envio %}<option value="{{ clave }}" {% if filtros.envio == clave %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if filtros.activos %}<a href="{% url 'lista_ventas' %}" class="btn ventas-limpiar"><i class="bi bi-x-lg"></i> Quitar filtros</a>{% endif %}
+        </div>
+        <noscript><button class="btn" type="submit">Aplicar</button></noscript>
+    </div>
+</form>
+
+{% if resumen_ml %}
+<section class="ml-reporte" aria-label="Resumen de Mercado Libre">
+    <div class="ml-reporte-head">
+        <span><span class="ml-badge">Mercado Libre</span> {{ filtros.texto }}{% if filtros.envio %} · {{ filtros.envio_texto }}{% endif %}</span>
+        <span class="ml-reporte-acciones">
+            <a class="btn btn-sm" href="{% url 'exportar_ml' %}?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}formato=csv"><i class="bi bi-filetype-csv"></i> Exportar CSV</a>
+            <a class="btn btn-sm" href="{% url 'exportar_ml' %}?{{ request.GET.urlencode }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Reporte / PDF</a>
+        </span>
+    </div>
+    <div class="dashboard-kpis">
+        <div class="kpi-card"><div class="kpi-value">{{ resumen_ml.paquetes }}</div><div class="kpi-label">Paquetes</div></div>
+        <div class="kpi-card"><div class="kpi-value">{{ resumen_ml.unidades }}</div><div class="kpi-label">Unidades</div></div>
+        <div class="kpi-card kpi-card--success"><div class="kpi-value">${{ resumen_ml.total|floatformat:2 }}</div><div class="kpi-label">Total vendido</div></div>
+        <div class="kpi-card"><div class="kpi-value">${{ resumen_ml.promedio|floatformat:2 }}</div><div class="kpi-label">Ticket promedio</div></div>
+    </div>
+</section>
+{% endif %}
 
 {% if ventas %}
 <section class="morph-tabs" data-morph-tabs aria-label="Ventas por estatus">
@@ -100,12 +161,12 @@
         </thead>
         <tbody>
             {% for v in ventas %}
-            <tr class="row-link" data-estatus="{{ v.estatus }}" data-busqueda="vta-{{ v.id_venta|stringformat:'04d' }} {{ v.cliente_nombre|default:''|lower }}" data-href="{% url 'detalle_venta' v.id_venta %}" style="cursor: pointer;">
-                <td><a class="text-num" href="{% url 'detalle_venta' v.id_venta %}" style="font-weight: 500;">VTA-{{ v.id_venta|stringformat:"04d" }}</a></td>
-                <td style="font-weight: 500;">{{ v.cliente_nombre|default:"—"|truncatechars:28 }}</td>
+            <tr class="row-link {% if v.canal == 'mercado_libre' %}is-ml{% endif %}" data-estatus="{{ v.estatus }}" data-busqueda="vta-{{ v.id_venta|stringformat:'04d' }} {{ v.cliente_nombre|default:''|lower }}" data-href="{% url 'detalle_venta' v.id_venta %}" style="cursor: pointer;">
+                <td><a class="text-num" href="{% url 'detalle_venta' v.id_venta %}" style="font-weight: 500;">VTA-{{ v.id_venta|stringformat:"04d" }}</a>{% if v.canal == 'mercado_libre' %}<div><span class="ml-badge ml-badge--sm">Mercado Libre</span></div>{% endif %}</td>
+                <td style="font-weight: 500;">{% if v.canal == 'mercado_libre' %}{{ v.ml_referencia|default:"Mercado Libre"|truncatechars:28 }}{% else %}{{ v.cliente_nombre|default:"—"|truncatechars:28 }}{% endif %}</td>
                 <td class="hide-mobile text-muted">{{ v.producto_nombre|default:"—"|truncatechars:24 }}</td>
                 <td class="hide-mobile text-num text-muted" style="font-size: 0.8125rem;">{{ v.fecha_venta|date:"d M Y" }}{% if v.creado_en %}<div style="font-size: 0.75rem;">{{ v.creado_en|date:"g:i a" }}</div>{% endif %}</td>
-                <td class="hide-mobile text-num text-muted" style="font-size: 0.8125rem;">{{ v.fecha_entrega|date:"d M Y"|default:"—" }}</td>
+                <td class="hide-mobile text-num text-muted" style="font-size: 0.8125rem;">{% if v.canal == 'mercado_libre' %}{{ v.ml_limite_envio|date:"d M · g:i a"|default:"—" }}<div><span class="badge ml-estado ml-estado-{{ v.estado_envio }}">{{ v.get_estado_envio_display }}</span></div>{% else %}{{ v.fecha_entrega|date:"d M Y"|default:"—" }}{% endif %}</td>
                 <td>
                     {% if v.estatus == 'cotizacion' %}<span class="badge tag-cotizacion">Cotización</span>
                     {% elif v.estatus == 'en_produccion' %}<span class="badge tag-en_produccion">En producción</span>
@@ -115,6 +176,7 @@
                     {% endif %}
                 </td>
                 <td class="hide-mobile">
+                    {% if v.sin_montos %}<span class="text-muted">Mercado Libre</span>{% else %}
                     {% widthratio v.monto_abonado v.total_calculado 100 as pct %}
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <div class="meter" style="flex: 1;">
@@ -122,9 +184,10 @@
                         </div>
                         <span class="text-num text-muted" style="font-size: 0.75rem; width: 38px; text-align: right;">{% if pct|add:0 > 100 %}100{% else %}{{ pct }}{% endif %}%</span>
                     </div>
+                    {% endif %}
                 </td>
                 <td style="text-align: right; white-space: nowrap;">
-                    <span class="text-num" style="font-weight: 500;">${{ v.total_calculado|floatformat:2 }}</span>
+                    <span class="text-num" style="font-weight: 500;">{% if v.sin_montos %}—{% else %}${{ v.total_calculado|floatformat:2 }}{% endif %}</span>
                     <i class="bi bi-chevron-right go text-muted" style="margin-left: 6px; font-size: 0.75rem;"></i>
                 </td>
             </tr>
@@ -141,6 +204,15 @@
         </div>
     </div>
 </section>
+{% elif filtros.activos %}
+<div class="card">
+    <div class="empty-state">
+        <i class="bi bi-search"></i>
+        <span class="empty-title">Ninguna venta con estos filtros</span>
+        <p>{{ filtros.canal_texto }} · {{ filtros.texto }}</p>
+        <a href="{% url 'lista_ventas' %}" class="btn" style="margin-top: 10px;">Quitar filtros</a>
+    </div>
+</div>
 {% else %}
 <div class="card">
     <div class="empty-state">
@@ -154,6 +226,20 @@
 
 <script src="{% static 'gestion/js/morph-tabs.js' %}"></script>
 <script>
+(function () {
+    // Los filtros se aplican al cambiar (el rango espera a que elijan las fechas)
+    const filtros = document.getElementById('ventasFiltros');
+    filtros.addEventListener('change', function (e) {
+        if (e.target.name === 'periodo') {
+            filtros.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.contains(e.target)));
+            const rango = e.target.value === 'rango';
+            filtros.querySelector('.laser-rango').hidden = !rango;
+            if (rango) return;
+        }
+        if (e.target.name === 'canal' && filtros.elements.envio) filtros.elements.envio.value = '';
+        filtros.submit();
+    });
+})();
 (function () {
     const tabla = document.getElementById('tablaVentas');
     if (!tabla) return;

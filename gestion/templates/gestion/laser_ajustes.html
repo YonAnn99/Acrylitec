@@ -1,0 +1,101 @@
+{% extends 'gestion/base.html' %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <a class="page-eyebrow" href="{% url 'laser_registro' %}"><i class="bi bi-chevron-left"></i> Control Láser</a>
+        <h1 class="page-title">Tarifas, piezas y máquinas</h1>
+        <p class="page-subtitle">Solo el administrador ve y cambia estos precios. Cambiarlos no modifica lo ya registrado.</p>
+    </div>
+</header>
+
+<div class="laser-ajustes">
+    <!-- Tarifas -->
+    <section class="card" id="tarifa">
+        <div class="card-header"><span class="card-title-row"><i class="bi bi-stopwatch"></i><span>Tarifas por minuto láser</span></span></div>
+        <div class="card-body">
+            <p class="text-muted laser-nota">La <strong>predeterminada</strong> es la que se usa cuando registra un cajero.</p>
+            <ul class="laser-lista">
+                {% for t in tarifas %}
+                <li class="{% if not t.activa %}inactiva{% endif %}">
+                    <form method="post" class="laser-fila">
+                        {% csrf_token %}<input type="hidden" name="tipo" value="tarifa"><input type="hidden" name="id" value="{{ t.id_tarifa }}">
+                        <input type="text" name="nombre" class="form-control" value="{{ t.nombre }}" maxlength="80" aria-label="Nombre de la tarifa" required>
+                        <div class="input-group laser-precio"><span class="input-group-text">$</span><input type="number" name="precio_minuto" class="form-control" value="{{ t.precio_minuto }}" min="0" step="0.01" aria-label="Precio por minuto" required><span class="input-group-text">/min</span></div>
+                        <button class="btn btn-sm" name="accion" value="guardar" title="Guardar"><i class="bi bi-check-lg"></i></button>
+                        {% if t.predeterminada %}<span class="badge tag-pagada">Predeterminada</span>
+                        {% elif t.activa %}<button class="btn btn-sm" name="accion" value="predeterminada" formnovalidate>Hacer predeterminada</button>{% endif %}
+                        {% if not t.predeterminada %}<button class="btn btn-sm" name="accion" value="activar" formnovalidate>{% if t.activa %}Desactivar{% else %}Activar{% endif %}</button>{% endif %}
+                        {% if not t.usos and not t.predeterminada %}<button class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="eliminar" formnovalidate title="Borrar" aria-label="Borrar tarifa"><i class="bi bi-trash3"></i></button>{% endif %}
+                    </form>
+                </li>
+                {% endfor %}
+            </ul>
+            <form method="post" class="laser-fila laser-nueva">
+                {% csrf_token %}<input type="hidden" name="tipo" value="tarifa">
+                <input type="text" name="nombre" class="form-control" placeholder="Ej. Tarifa cliente preferente" maxlength="80" aria-label="Nombre de la tarifa nueva" required>
+                <div class="input-group laser-precio"><span class="input-group-text">$</span><input type="number" name="precio_minuto" class="form-control" placeholder="15.00" min="0" step="0.01" aria-label="Precio por minuto" required><span class="input-group-text">/min</span></div>
+                <label class="form-check laser-check"><input type="checkbox" name="predeterminada" class="form-check-input"> Predeterminada</label>
+                <button class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Agregar</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- Piezas -->
+    <section class="card" id="pieza">
+        <div class="card-header"><span class="card-title-row"><i class="bi bi-tag"></i><span>Piezas con precio fijo</span></span></div>
+        <div class="card-body">
+            <p class="text-muted laser-nota">El cajero solo ve el nombre. El tiempo estimado es opcional y solo sirve para las métricas de máquina.</p>
+            <ul class="laser-lista">
+                {% for p in piezas %}
+                <li class="{% if not p.activa %}inactiva{% endif %}">
+                    <form method="post" class="laser-fila">
+                        {% csrf_token %}<input type="hidden" name="tipo" value="pieza"><input type="hidden" name="id" value="{{ p.id_pieza }}">
+                        <input type="text" name="nombre" class="form-control" value="{{ p.nombre }}" maxlength="120" aria-label="Nombre de la pieza" required>
+                        <div class="input-group laser-precio"><span class="input-group-text">$</span><input type="number" name="precio_unitario" class="form-control" value="{{ p.precio_unitario }}" min="0" step="0.01" aria-label="Precio unitario" required></div>
+                        <div class="input-group laser-seg"><input type="number" name="segundos_estimados" class="form-control" value="{{ p.segundos_estimados|default_if_none:'' }}" min="0" step="1" placeholder="Tiempo" aria-label="Segundos estimados por pieza"><span class="input-group-text">seg</span></div>
+                        <button class="btn btn-sm" name="accion" value="guardar" title="Guardar"><i class="bi bi-check-lg"></i></button>
+                        <button class="btn btn-sm" name="accion" value="activar" formnovalidate>{% if p.activa %}Desactivar{% else %}Activar{% endif %}</button>
+                        {% if not p.usos %}<button class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="eliminar" formnovalidate title="Borrar" aria-label="Borrar pieza"><i class="bi bi-trash3"></i></button>{% endif %}
+                    </form>
+                </li>
+                {% empty %}
+                <li class="text-muted">Aún no hay piezas.</li>
+                {% endfor %}
+            </ul>
+            <form method="post" class="laser-fila laser-nueva">
+                {% csrf_token %}<input type="hidden" name="tipo" value="pieza">
+                <input type="text" name="nombre" class="form-control" placeholder="Ej. Llavero acrílico 5 cm" maxlength="120" aria-label="Nombre de la pieza nueva" required>
+                <div class="input-group laser-precio"><span class="input-group-text">$</span><input type="number" name="precio_unitario" class="form-control" placeholder="25.00" min="0" step="0.01" aria-label="Precio unitario" required></div>
+                <div class="input-group laser-seg"><input type="number" name="segundos_estimados" class="form-control" min="0" step="1" placeholder="Opcional" aria-label="Segundos estimados por pieza"><span class="input-group-text">seg</span></div>
+                <button class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Agregar</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- Máquinas -->
+    <section class="card" id="maquina">
+        <div class="card-header"><span class="card-title-row"><i class="bi bi-cpu"></i><span>Máquinas láser</span></span></div>
+        <div class="card-body">
+            <ul class="laser-lista">
+                {% for m in maquinas %}
+                <li class="{% if not m.activa %}inactiva{% endif %}">
+                    <form method="post" class="laser-fila">
+                        {% csrf_token %}<input type="hidden" name="tipo" value="maquina"><input type="hidden" name="id" value="{{ m.id_maquina }}">
+                        <input type="text" name="nombre" class="form-control" value="{{ m.nombre }}" maxlength="60" aria-label="Nombre de la máquina" required>
+                        <input type="number" name="orden" class="form-control laser-orden" value="{{ m.orden }}" min="0" step="1" aria-label="Orden" title="Orden en la lista">
+                        <button class="btn btn-sm" name="accion" value="guardar" title="Guardar"><i class="bi bi-check-lg"></i></button>
+                        <button class="btn btn-sm" name="accion" value="activar" formnovalidate>{% if m.activa %}Desactivar{% else %}Activar{% endif %}</button>
+                        {% if not m.usos %}<button class="btn btn-sm btn-icon btn-outline-danger" name="accion" value="eliminar" formnovalidate title="Borrar" aria-label="Borrar máquina"><i class="bi bi-trash3"></i></button>{% endif %}
+                    </form>
+                </li>
+                {% endfor %}
+            </ul>
+            <form method="post" class="laser-fila laser-nueva">
+                {% csrf_token %}<input type="hidden" name="tipo" value="maquina">
+                <input type="text" name="nombre" class="form-control" placeholder="Ej. Láser 3" maxlength="60" aria-label="Nombre de la máquina nueva" required>
+                <button class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Agregar</button>
+            </form>
+        </div>
+    </section>
+</div>
+{% endblock %}

@@ -1,4 +1,5 @@
 {% extends 'gestion/base.html' %}
+{% load static %}
 {% block content %}
 <header class="page-header">
     <div class="page-heading">
@@ -11,6 +12,7 @@
         <h1 class="page-title">Nuevo pedido</h1>
         {% endif %}
     </div>
+    {% if not venta_edicion %}{% include 'gestion/_canal_pos.html' with canal='directo' %}{% endif %}
     <div class="page-actions">
         <a href="{% if venta_edicion %}{% url 'detalle_venta' venta_edicion.id_venta %}{% else %}{% url 'lista_ventas' %}{% endif %}" class="btn"><i class="bi bi-x-lg"></i> Cancelar</a>
     </div>
@@ -53,7 +55,8 @@
                 <div class="card-header">
                     <span class="card-title-row"><span class="step-num">02</span><span id="paso2">Artículo</span></span>
                 </div>
-                <div class="card-body" style="display: flex; flex-direction: column; gap: 16px;">
+                <div class="card-body articulo-grid">
+                  <div class="articulo-campos">
                     <div>
                         <label class="form-label" for="id_producto">Producto</label>
                         <div style="display: flex; gap: 10px; align-items: flex-start;">
@@ -91,6 +94,19 @@
                             <input type="number" id="id_ancho" name="ancho_pza" step="0.01" class="form-control" placeholder="10" required>
                         </div>
                         <div>
+                            <label class="form-label" for="id_alto">Alto (cm) · opcional</label>
+                            <input type="number" id="id_alto" name="alto_pza" step="0.01" min="0" class="form-control" placeholder="Vacío = placa">
+                        </div>
+                        <div id="campoTapa" hidden>
+                            <label class="form-label" for="id_tapa">Tipo de tapa</label>
+                            <select id="id_tapa" class="form-select">
+                                <option value="bisagras">Con bisagras</option>
+                                <option value="desmontable">Tapa desmontable</option>
+                                <option value="sin_tapa">Sin tapa (abierta)</option>
+                                <option value="magnetico">Cierre magnético</option>
+                            </select>
+                        </div>
+                        <div>
                             <label class="form-label" for="id_espesor">Espesor (mm)</label>
                             <select name="espesor_mm" id="id_espesor" class="form-select" required>
                                 <option value="">Selecciona</option>
@@ -122,6 +138,31 @@
                             <i class="bi bi-plus-lg"></i> Agregar al pedido
                         </button>
                     </div>
+                  </div>
+
+                  <!-- Vista previa 3D -->
+                  <div class="vista3d" id="vista3d" aria-label="Vista previa 3D del artículo">
+                      <div class="vista3d-cabeza">
+                          <span class="vista3d-titulo">Vista previa 3D <span class="text-muted">(en vivo)</span></span>
+                          <span class="vista3d-vivo"><span aria-hidden="true">●</span> En tiempo real</span>
+                      </div>
+                      <div class="vista3d-botones" role="group" aria-label="Cámara">
+                          <button type="button" class="btn btn-sm" id="vista3dRotar" aria-pressed="false"><i class="bi bi-arrow-repeat"></i> Rotar 3D</button>
+                          <button type="button" class="btn btn-sm" data-vista3d="iso" aria-pressed="true"><i class="bi bi-box"></i> Isométrico</button>
+                          <button type="button" class="btn btn-sm" data-vista3d="planta" aria-pressed="false">Planta</button>
+                          <button type="button" class="btn btn-sm" data-vista3d="frente" aria-pressed="false">Frente</button>
+                      </div>
+                      <div class="vista3d-lienzo" id="vista3dLienzo">
+                          <p class="vista3d-aviso" id="vista3dAviso">Cargando vista 3D…</p>
+                          <span class="vista3d-placa" id="vista3dPlaca" hidden></span>
+                      </div>
+                      <dl class="vista3d-datos">
+                          <div><dt>Tramo de material necesario</dt><dd id="v3dTramo">—</dd></div>
+                          <div><dt>Espesor</dt><dd id="v3dEspesor">—</dd></div>
+                          <div><dt>Piezas totales</dt><dd id="v3dPiezas">—</dd></div>
+                          <div id="v3dVolumenFila" hidden><dt>Volumen aprox.</dt><dd id="v3dVolumen">—</dd></div>
+                      </dl>
+                  </div>
                 </div>
             </section>
         </form>
@@ -206,8 +247,12 @@
                 <span class="card-hint">en vivo</span>
             </div>
             <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
+                <div class="calc-material">
+                    <span class="eyebrow">Material necesario</span>
+                    <strong id="display_area">—</strong>
+                </div>
                 <dl class="calc-list">
-                    <div><dt>Área</dt><dd id="display_area">0.00 cm²</dd></div>
+                    <div><dt>Costo material</dt><dd id="display_material">$0.00</dd></div>
                     <div><dt>Utilidad</dt><dd id="display_utilidad">$0.00</dd></div>
                     <div><dt>Corte láser</dt><dd id="display_laser">$0.00</dd></div>
                 </dl>
@@ -479,6 +524,8 @@
 
         const largo = getVal('input[name="largo_pza"]');
         const ancho = getVal('input[name="ancho_pza"]');
+        const alto = getVal('input[name="alto_pza"]');
+        const tapa = document.getElementById('id_tapa').value;
         const minutos = getVal('input[name="minutos_lazer"]');
         const utilidad = getVal('#id_utilidad') || 40;
         const cantidad = getVal('#id_cantidad') || 1;
@@ -502,6 +549,8 @@
         // 🚨 MAGIA AQUÍ: Bloqueamos/Desbloqueamos las casillas directamente en la calculadora
         const inputLargo = document.querySelector('input[name="largo_pza"]');
         const inputAncho = document.querySelector('input[name="ancho_pza"]');
+        const inputAlto = document.querySelector('input[name="alto_pza"]');
+        const selectTapa = document.getElementById('id_tapa');
         const selectEspesor = document.getElementById('id_espesor');
 
         if (precioFijo > 0) {
@@ -509,12 +558,35 @@
             if (inputLargo) { inputLargo.required = false; inputLargo.disabled = true; inputLargo.value = ''; }
             if (inputAncho) { inputAncho.required = false; inputAncho.disabled = true; inputAncho.value = ''; }
             if (selectEspesor) { selectEspesor.required = false; selectEspesor.disabled = true; selectEspesor.value = ''; }
+            if (inputAlto) { inputAlto.disabled = true; inputAlto.value = ''; }
+            if (selectTapa) selectTapa.disabled = true;
         } else {
             // Encendemos required y desbloqueamos (regresan a la normalidad)
             if (inputLargo) { inputLargo.required = true; inputLargo.disabled = false; }
             if (inputAncho) { inputAncho.required = true; inputAncho.disabled = false; }
             if (selectEspesor) { selectEspesor.required = true; selectEspesor.disabled = false; }
+            if (inputAlto) inputAlto.disabled = false;
+            if (selectTapa) selectTapa.disabled = false;
         }
+
+        // Tramo de material (placa o caja) y datos de la vista 3D
+        const espesorMm = precioFijo > 0 ? 0 : getVal('#id_espesor');
+        const altoReal = precioFijo > 0 ? 0 : alto;
+        document.getElementById('campoTapa').hidden = !(altoReal > 0);
+        const tramo = window.AcryTramo
+            ? AcryTramo.calcular({ largo, ancho, alto: altoReal, espesorMm, tapa })
+            : { esCaja: false, numPiezas: largo && ancho ? 1 : 0, tramoLargo: largo, tramoAncho: ancho, areaTramoCm2: largo * ancho, volumenL: 0 };
+        const num = (v) => v.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+        const hayMedidas = precioFijo <= 0 && largo > 0 && ancho > 0;
+        const textoTramo = hayMedidas ? `${num(tramo.tramoLargo)} × ${num(tramo.tramoAncho)} cm` : '—';
+        const setDato = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+        setDato('v3dTramo', textoTramo);
+        setDato('v3dEspesor', espesorMm ? `${num(espesorMm)} mm` : '—');
+        setDato('v3dPiezas', hayMedidas ? `${tramo.numPiezas * cantidad}` + (cantidad > 1 ? ` (${tramo.numPiezas} × ${cantidad})` : '') : '—');
+        setDato('v3dVolumen', `${num(tramo.volumenL)} L`);
+        document.getElementById('v3dVolumenFila').hidden = !(hayMedidas && tramo.esCaja);
+        window.AcryArticulo = { largo, ancho, alto: altoReal, espesorMm, tapa, bloqueado: precioFijo > 0 };
+        document.dispatchEvent(new CustomEvent('acry:articulo', { detail: window.AcryArticulo }));
 
         const setText = (id, t) => { const el = document.getElementById(id); if (el) el.innerText = t; };
         const fmt = (v) => '$' + v.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -522,7 +594,8 @@
         // Si el precio es fijo, actualiza el monto y detiene el resto de la función
         if (precioManual > 0) {
             const total = precioManual * cantidad;
-            setText('display_area', 'Manual');
+            setText('display_area', hayMedidas ? textoTramo : 'Precio manual');
+            setText('display_material', '-');
             setText('display_utilidad', '-'); 
             setText('display_laser', '-');
             setText('display_total', fmt(total));
@@ -536,7 +609,8 @@
         // 2. PRIORIDAD MEDIA: Precio Fijo guardado en BD
         if (precioFijo > 0) {
             const total = precioFijo * cantidad;
-            setText('display_area', '-');
+            setText('display_area', 'Precio fijo');
+            setText('display_material', '-');
             setText('display_utilidad', '-'); 
             setText('display_laser', '-');
             setText('display_total', fmt(total));
@@ -550,14 +624,15 @@
         document.getElementById('nota_precio_fijo').style.display = 'none';
 
         // Cálculos normales si NO es precio fijo
-        const areaCm2 = largo * ancho;
-        const costoMaterial = (areaCm2 / 10000) * factor;
+        // El material se cobra por el tramo de lámina necesario, no por el área de la pieza
+        const costoMaterial = (tramo.areaTramoCm2 / 10000) * factor;
         const costoUtil = costoMaterial * (utilidad / 100);
         const costoLaser = minutos * tarifaLaser;
         const totalUnitario = costoMaterial + costoUtil + costoLaser;
         const totalRenglon = totalUnitario * cantidad;
 
-        setText('display_area', (areaCm2 * cantidad).toLocaleString('es-MX', { maximumFractionDigits: 2 }) + ' cm²');
+        setText('display_area', textoTramo);
+        setText('display_material', fmt(costoMaterial * cantidad));
         setText('display_utilidad', fmt(costoUtil * cantidad));
         setText('display_laser', fmt(costoLaser));
         setText('display_total', fmt(totalRenglon));
@@ -627,6 +702,7 @@
             producto_detalle: detalleProducto,
             largo: document.querySelector('input[name="largo_pza"]').value || 0,
             ancho: document.querySelector('input[name="ancho_pza"]').value || 0,
+            alto: document.querySelector('input[name="alto_pza"]').value || 0,
             minutos_laser: document.querySelector('input[name="minutos_lazer"]').value || 0,
             espesor: document.getElementById('id_espesor').value || 0,
             cantidad: parseInt(document.getElementById('id_cantidad').value) || 1,
@@ -643,6 +719,8 @@
         if (typeof jQuery !== 'undefined') $('.select2').trigger('change.select2');
         document.querySelector('input[name="largo_pza"]').value = '';
         document.querySelector('input[name="ancho_pza"]').value = '';
+        document.querySelector('input[name="alto_pza"]').value = '';
+        document.getElementById('id_tapa').value = 'bisagras';
 
         // Agregué la 
         // limpieza de los minutos láser para que no se queden pegados por error
@@ -681,7 +759,7 @@
 
                 // Mostrar medidas solo si se capturaron (mayor a 0)
                 let medidasHTML = (item.largo > 0 || item.ancho > 0)
-                    ? `<div class="text-num text-muted" style="font-size: 0.75rem; margin-top: 2px;">${escapeHtml(item.largo)} × ${escapeHtml(item.ancho)} cm${item.espesor ? ' · ' + escapeHtml(item.espesor) + ' mm' : ''}${item.minutos_laser > 0 ? ' · ' + escapeHtml(item.minutos_laser) + ' min' : ''}</div>`
+                    ? `<div class="text-num text-muted" style="font-size: 0.75rem; margin-top: 2px;">${escapeHtml(item.largo)} × ${escapeHtml(item.ancho)}${item.alto > 0 ? ' × ' + escapeHtml(item.alto) : ''} cm${item.espesor ? ' · ' + escapeHtml(item.espesor) + ' mm' : ''}${item.minutos_laser > 0 ? ' · ' + escapeHtml(item.minutos_laser) + ' min' : ''}</div>`
                     : '';
 
                 tbody.innerHTML += `
@@ -895,6 +973,24 @@
                 mostrarToast('Error de conexión al guardar el producto.', 'error');
             });
     });  
+</script>
+
+<script src="{% static 'gestion/js/tramo-material.js' %}"></script>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="{% static 'gestion/js/vista-3d.js' %}"></script>
+<script>
+    // Si la vista 3D no carga (sin internet o sin WebGL), se avisa y la calculadora sigue
+    setTimeout(() => {
+        if (window.AcryVista3DLista) return;
+        const aviso = document.getElementById('vista3dAviso');
+        if (aviso) { aviso.textContent = 'No se pudo cargar la vista 3D. La calculadora sigue funcionando.'; aviso.hidden = false; }
+    }, 8000);
+    document.addEventListener('DOMContentLoaded', () => calcularMontoRealTime());
 </script>
 
 {% if venta_edicion %}

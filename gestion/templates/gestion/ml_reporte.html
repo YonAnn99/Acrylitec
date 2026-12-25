@@ -1,0 +1,105 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Corte Mercado Libre · {{ filtros.texto }}</title>
+    <link rel="icon" type="image/png" href="{% static 'gestion/img/pwa/favicon-32.png' %}">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        @page { size: letter; margin: 14mm 12mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Outfit', system-ui, sans-serif; color: #141311; background: #F2F0EC; font-size: 13px; }
+        .hoja { max-width: 900px; margin: 0 auto; background: #fff; padding: 32px; }
+        .barra { position: sticky; top: 0; display: flex; justify-content: center; gap: 10px; padding: 12px; background: #141311; z-index: 2; }
+        .barra button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 10px 18px; background: #fff; color: #141311; cursor: pointer; }
+        header { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 2px solid #141311; }
+        header img { width: 64px; height: 64px; object-fit: contain; }
+        header h1 { font-family: 'DM Serif Display', Georgia, serif; font-weight: 400; font-size: 1.75rem; margin: 0; }
+        header p { margin: 2px 0 0; color: #5E5952; }
+        header .derecha { margin-left: auto; text-align: right; }
+        .meta { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0; color: #5E5952; }
+        .meta strong { color: #141311; }
+        .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 20px; }
+        .kpi { border: 1px solid #E9E6E1; border-radius: 12px; padding: 12px; break-inside: avoid; }
+        .kpi span { display: block; color: #5E5952; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+        .kpi strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #5E5952; border-bottom: 1px solid #141311; padding: 6px 6px; }
+        td { border-bottom: 1px solid #EEEBE6; padding: 6px; vertical-align: top; font-variant-numeric: tabular-nums; }
+        tr { break-inside: avoid; }
+        .num { text-align: right; white-space: nowrap; }
+        tfoot td { border-bottom: 0; font-weight: 600; }
+        tfoot tr.total td { font-size: 1.05rem; border-top: 2px solid #141311; }
+        .vacio { text-align: center; color: #5E5952; padding: 28px; }
+        footer { margin-top: 26px; padding-top: 12px; border-top: 1px solid #E9E6E1; color: #5E5952; font-size: 12px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        @media print { body { background: #fff; } .barra { display: none; } .hoja { padding: 0; max-width: none; } }
+        @media (max-width: 640px) { .hoja { padding: 18px; } .kpis { grid-template-columns: repeat(2, 1fr); } header .derecha { display: none; } }
+        .ml { display: inline-block; background: #FFE600; color: #111; font-weight: 700; border-radius: 6px; padding: 1px 8px; }
+        .grupo td { background: #FAF8F4; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="barra">
+        <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
+        <button type="button" onclick="window.close()">Cerrar</button>
+    </div>
+    <main class="hoja">
+        <header>
+            <img src="{% static 'gestion/img/ticket-logo.png' %}" alt="">
+            <div>
+                <h1>Acrylitec</h1>
+                <p>Corte de ventas <span class="ml">Mercado Libre</span></p>
+            </div>
+            <div class="derecha">
+                <strong>{{ filtros.texto }}</strong>
+                <p>Generado {{ generado|date:'d/m/Y g:i a' }}</p>
+            </div>
+        </header>
+
+        <div class="meta">
+            <span>Periodo: <strong>{{ filtros.texto }}</strong></span>
+            <span>Estado de envío: <strong>{{ filtros.envio_texto }}</strong></span>
+        </div>
+
+        <section class="kpis">
+            <div class="kpi"><span>Paquetes</span><strong>{{ resumen.paquetes }}</strong></div>
+            <div class="kpi"><span>Unidades</span><strong>{{ resumen.unidades }}</strong></div>
+            <div class="kpi"><span>Total vendido</span><strong>${{ resumen.total|floatformat:2 }}</strong></div>
+            <div class="kpi"><span>Ticket promedio</span><strong>${{ resumen.promedio|floatformat:2 }}</strong></div>
+        </section>
+
+        <table>
+            <thead>
+                <tr><th>Folio</th><th>Fecha</th><th>Producto</th><th>SKU</th><th class="num">Cant.</th><th class="num">Precio ML</th><th class="num">Subtotal</th></tr>
+            </thead>
+            <tbody>
+                {% for r in renglones %}
+                <tr>
+                    <td>{% ifchanged r.venta.id_venta %}VTA-{{ r.venta.id_venta|stringformat:"04d" }}{% if r.venta.ml_referencia %}<br><small>{{ r.venta.ml_referencia }}</small>{% endif %}{% endifchanged %}</td>
+                    <td>{% ifchanged r.venta.id_venta %}{{ r.venta.fecha_venta|date:'d/m/Y' }}<br><small>{{ r.venta.get_estado_envio_display }}</small>{% endifchanged %}</td>
+                    <td>{{ r.producto }}</td>
+                    <td>{{ r.sku|default:'—' }}</td>
+                    <td class="num">{{ r.cantidad }}</td>
+                    <td class="num">${{ r.unitario|floatformat:2 }}</td>
+                    <td class="num">${{ r.subtotal|floatformat:2 }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="vacio">No hay ventas de Mercado Libre en este periodo.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if renglones %}
+            <tfoot>
+                <tr class="total"><td colspan="4">Total · {{ resumen.paquetes }} paquete{{ resumen.paquetes|pluralize }}</td><td class="num">{{ resumen.unidades }}</td><td></td><td class="num">${{ resumen.total|floatformat:2 }}</td></tr>
+            </tfoot>
+            {% endif %}
+        </table>
+
+        <footer>
+            <span>Precios de la lista de Mercado Libre congelados al registrar cada paquete.</span>
+            <span>Documento interno</span>
+        </footer>
+    </main>
+</body>
+</html>

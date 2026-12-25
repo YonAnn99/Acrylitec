@@ -1,0 +1,92 @@
+{% extends 'gestion/base.html' %}
+{% load l10n %}
+{% block title %}Lista de precios Mercado Libre — Acrylitec{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        <a class="page-eyebrow" href="{% url 'lista_productos' %}"><i class="bi bi-chevron-left"></i> Productos</a>
+        <h1 class="page-title">Lista de precios <span class="ml-badge">Mercado Libre</span></h1>
+        <p class="page-subtitle">{{ total_ml }} producto{{ total_ml|pluralize }} a la venta por Mercado Libre. Este precio es independiente del de mostrador y se congela en cada venta.</p>
+    </div>
+    <div class="page-actions">
+        <form method="get" class="search-field" style="width: 280px; max-width: 100%;">
+            <i class="bi bi-search"></i>
+            {% if not solo %}<input type="hidden" name="ver" value="todos">{% endif %}
+            <input type="search" name="q" class="form-control" placeholder="Nombre o SKU" value="{{ q }}" aria-label="Buscar producto">
+        </form>
+        <div class="seg">
+            <a href="?{% if q %}q={{ q|urlencode }}{% endif %}" class="btn {% if solo %}active{% endif %}">En Mercado Libre</a>
+            <a href="?ver=todos{% if q %}&amp;q={{ q|urlencode }}{% endif %}" class="btn {% if not solo %}active{% endif %}">Todos los productos</a>
+        </div>
+    </div>
+</header>
+
+<form method="post" class="card">
+    {% csrf_token %}
+    <div class="card-header">
+        <span>{% if solo %}Productos activos en Mercado Libre{% else %}Elige qué productos se venden por Mercado Libre{% endif %}</span>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check-lg"></i> Guardar cambios</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table ml-tabla">
+            <thead>
+                <tr>
+                    <th style="width: 90px;">En ML</th>
+                    <th>Producto</th>
+                    <th class="hide-mobile text-end">Precio mostrador</th>
+                    <th style="width: 170px;">Precio Mercado Libre</th>
+                    <th class="hide-mobile" style="width: 240px;">SKU / publicación</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in productos %}
+                <tr class="{% if not p.en_mercado_libre %}ml-inactivo{% endif %}">
+                    <td>
+                        <input type="hidden" name="ids" value="{{ p.id_producto|unlocalize }}">
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" name="activo_{{ p.id_producto|unlocalize }}" value="1" {% if p.en_mercado_libre %}checked{% endif %} aria-label="Vender {{ p.nombre }} por Mercado Libre">
+                        </div>
+                    </td>
+                    <td style="white-space: normal;">
+                        <div style="font-weight: 600;">{{ p.nombre|default:'Sin nombre' }}</div>
+                        {% if p.detalle %}<div class="text-muted" style="font-size: 0.8125rem;">{{ p.detalle }}</div>{% endif %}
+                    </td>
+                    <td class="hide-mobile text-num text-end text-muted">{% if p.precio_fijo is not None %}${{ p.precio_fijo|floatformat:2 }}{% else %}A medida{% endif %}</td>
+                    <td>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text">$</span>
+                            <input type="number" name="precio_{{ p.id_producto|unlocalize }}" class="form-control" min="0" step="0.01" value="{{ p.precio_ml|default_if_none:''|unlocalize }}" placeholder="0.00" aria-label="Precio Mercado Libre de {{ p.nombre }}">
+                        </div>
+                    </td>
+                    <td class="hide-mobile">
+                        <input type="text" name="sku_{{ p.id_producto|unlocalize }}" class="form-control form-control-sm" maxlength="80" value="{{ p.sku_ml }}" placeholder="Opcional" aria-label="SKU de {{ p.nombre }}">
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted" style="padding: 32px;">
+                    {% if solo %}Aún no hay productos en Mercado Libre. <a href="?ver=todos">Elige cuáles se venden por este canal</a>.{% else %}No hay productos.{% endif %}
+                </td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if productos %}
+    <div class="card-body" style="display: flex; justify-content: flex-end;">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar cambios</button>
+    </div>
+    {% endif %}
+</form>
+
+<script>
+    // Al activar el switch, el renglón deja de verse apagado y se pide el precio
+    document.querySelectorAll('.ml-tabla input[role="switch"]').forEach(function (sw) {
+        sw.addEventListener('change', function () {
+            const fila = sw.closest('tr');
+            fila.classList.toggle('ml-inactivo', !sw.checked);
+            const precio = fila.querySelector('input[name^="precio_"]');
+            precio.required = sw.checked;
+            if (sw.checked && !precio.value) precio.focus();
+        });
+    });
+</script>
+{% endblock %}

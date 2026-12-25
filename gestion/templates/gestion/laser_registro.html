@@ -1,0 +1,149 @@
+{% extends 'gestion/base.html' %}
+{% load static %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        {% if registro %}
+        <a class="page-eyebrow" href="{{ volver }}"><i class="bi bi-chevron-left"></i> Historial</a>
+        <h1 class="page-title">Editar registro</h1>
+        <p class="page-subtitle">Al guardar se vuelve a calcular el total con la tarifa o el precio elegido.</p>
+        {% else %}
+        <span class="page-eyebrow">Operación / Control Láser</span>
+        <h1 class="page-title">Registro de producción</h1>
+        {% endif %}
+    </div>
+    {% if admin and not registro %}
+    <div class="page-actions">
+        <a href="{% url 'laser_historial' %}" class="btn"><i class="bi bi-clock-history"></i> Historial y cortes</a>
+        <a href="{% url 'laser_ajustes' %}" class="btn"><i class="bi bi-sliders"></i> Tarifas y piezas</a>
+    </div>
+    {% endif %}
+</header>
+
+<div class="laser-layout">
+    <form id="formLaser" class="card" novalidate>
+        {% csrf_token %}
+        <div class="card-header">
+            <span class="card-title-row"><i class="bi bi-cpu"></i><span>{% if registro %}Datos del registro{% else %}Nuevo lote terminado{% endif %}</span></span>
+            {% if not registro %}<span class="card-hint" id="laserReloj"></span>{% endif %}
+        </div>
+        <div class="card-body laser-form">
+            <div class="laser-campos">
+                <div>
+                    <label class="form-label" for="laserMaquina">Máquina</label>
+                    <select id="laserMaquina" class="form-select" required>
+                        {% for m in maquinas %}<option value="{{ m.id_maquina }}">{{ m.nombre }}</option>{% empty %}<option value="">Sin máquinas: pide al administrador que agregue una</option>{% endfor %}
+                    </select>
+                </div>
+                {% if admin %}
+                <div>
+                    <label class="form-label" for="laserFecha">Fecha y hora</label>
+                    <input type="datetime-local" id="laserFecha" class="form-control">
+                    <div class="form-text">Vacío = ahora</div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Un solo campo: una pieza del catálogo (precio fijo) o cualquier trabajo (por minuto) -->
+            <div class="laser-trabajo">
+                <label class="form-label" for="laserTrabajo">Pieza o trabajo</label>
+                <div class="laser-trabajo-campo">
+                    <input type="text" id="laserTrabajo" class="form-control" maxlength="200" autocomplete="off"
+                           placeholder="Escribe el trabajo o busca una pieza del catálogo"
+                           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="laserSugerencias"
+                           aria-describedby="laserModoTexto">
+                    <span class="laser-chip" id="laserChip" hidden>
+                        <i class="bi bi-tag-fill" aria-hidden="true"></i> Catálogo
+                        <button type="button" id="laserQuitarPieza" aria-label="Quitar la pieza del catálogo y cobrar por tiempo"><i class="bi bi-x"></i></button>
+                    </span>
+                </div>
+                <ul class="laser-sugerencias" id="laserSugerencias" role="listbox" aria-label="Piezas del catálogo" hidden></ul>
+                <div class="form-text" id="laserModoTexto">Se cobra por minuto láser. Si es una pieza del catálogo, elígela de la lista.</div>
+            </div>
+
+            <div class="laser-campos">
+                <div>
+                    <label class="form-label" for="laserCantidad">Cantidad de piezas</label>
+                    <input type="number" id="laserCantidad" class="form-control" min="1" step="1" value="1" inputmode="numeric">
+                </div>
+                <div data-solo-tiempo>
+                    <label class="form-label" for="laserTiempo">Tiempo por pieza</label>
+                    <div class="input-group">
+                        <input type="number" id="laserTiempo" class="form-control" min="0" step="any" placeholder="45" inputmode="decimal">
+                        <select id="laserUnidad" class="form-select laser-unidad" aria-label="Unidad">
+                            <option value="seg">Segundos</option>
+                            <option value="min">Minutos</option>
+                        </select>
+                    </div>
+                </div>
+                {% if admin %}
+                <div data-solo-tiempo>
+                    <label class="form-label" for="laserTarifa">Tarifa por minuto</label>
+                    <select id="laserTarifa" class="form-select">
+                        {% for t in tarifas %}<option value="{{ t.id_tarifa }}" {% if t.predeterminada %}selected{% endif %}>{{ t.nombre }} · ${{ t.precio_minuto }}/min{% if t.predeterminada %} (predeterminada){% endif %}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="laser-vista" aria-live="polite">
+                <div>
+                    <span class="eyebrow">Tiempo total</span>
+                    <strong id="laserTiempoTotal">—</strong>
+                </div>
+                {% if admin %}
+                <div>
+                    <span class="eyebrow" id="laserPrecioEtq">Tarifa</span>
+                    <strong id="laserPrecio">—</strong>
+                </div>
+                <div class="laser-vista-total">
+                    <span class="eyebrow">Costo total</span>
+                    <strong id="laserCosto">$0.00</strong>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="laser-acciones">
+                {% if registro %}<a href="{{ volver }}" class="btn">Cancelar</a>{% endif %}
+                <button type="submit" class="btn btn-primary btn-lg" id="laserGuardar">
+                    {% if registro %}<i class="bi bi-check-lg"></i> Guardar cambios{% else %}<i class="bi bi-plus-lg"></i> Registrar producción{% endif %}
+                </button>
+            </div>
+        </div>
+    </form>
+
+    {% if not registro %}
+    <section class="card" aria-labelledby="tituloHoy">
+        <div class="card-header">
+            <span id="tituloHoy">{% if admin %}Registrado hoy{% else %}Lo que registraste hoy{% endif %}</span>
+            <span class="card-hint text-num" id="laserConteo">{{ hoy|length }}</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table laser-tabla">
+                <thead>
+                    <tr>
+                        <th>Hora</th><th>Máquina</th><th>Descripción / pieza</th>
+                        <th class="text-end">Cantidad</th><th>Tiempo total</th>
+                        {% if admin %}<th class="text-end">Subtotal</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody id="laserHoy"></tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+</div>
+
+{{ hoy|json_script:"laser-hoy" }}
+{{ piezas_lista|json_script:"laser-piezas" }}
+{% if admin %}{{ precios_laser|json_script:"laser-precios" }}{% endif %}
+{% if inicial %}{{ inicial|json_script:"laser-inicial" }}{% endif %}
+<script>
+    window.LASER = {
+        url: "{% if registro %}{% url 'laser_editar' registro.id_registro %}?volver={{ volver|urlencode }}{% else %}{% url 'laser_registrar' %}{% endif %}",
+        editando: {{ registro|yesno:'true,false' }},
+        admin: {{ admin|yesno:'true,false' }},
+    };
+</script>
+<script src="{% static 'gestion/js/control-laser.js' %}"></script>
+{% endblock %}

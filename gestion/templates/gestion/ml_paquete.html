@@ -1,0 +1,103 @@
+{% extends 'gestion/base.html' %}
+{% load static %}
+{% block title %}Paquete Mercado Libre — Acrylitec{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div class="page-heading">
+        {% if venta_edicion %}
+        <a class="page-eyebrow" href="{% url 'detalle_venta' venta_edicion.id_venta %}"><i class="bi bi-chevron-left"></i> VTA-{{ venta_edicion.id_venta|stringformat:"04d" }}</a>
+        <h1 class="page-title">Editar paquete <span class="ml-badge">Mercado Libre</span></h1>
+        {% else %}
+        <span class="page-eyebrow">Operación / Punto de venta</span>
+        <h1 class="page-title">Paquete <span class="ml-badge">Mercado Libre</span></h1>
+        {% endif %}
+        <p class="page-subtitle">Al confirmar se va al Monitor de taller como <strong>pendiente de empaque</strong>.</p>
+    </div>
+    {% if not venta_edicion %}{% include 'gestion/_canal_pos.html' with canal='mercado_libre' %}{% endif %}
+</header>
+
+<form id="formML" class="pos-layout" novalidate>
+    {% csrf_token %}
+    <div class="pos-main">
+        <!-- 01 Envío -->
+        <section class="card" aria-labelledby="mlPaso1">
+            <div class="card-header">
+                <span class="card-title-row"><span class="step-num">01</span><span id="mlPaso1">Envío</span></span>
+                <span class="card-hint">Cliente: Mercado Libre</span>
+            </div>
+            <div class="card-body ml-envio">
+                <div>
+                    <label class="form-label" for="mlReferencia">Folio de envío o apodo del comprador · opcional</label>
+                    <input type="text" id="mlReferencia" class="form-control" maxlength="120" placeholder="Ej. 4451234567 · COMPRADOR_23">
+                </div>
+                <div class="ml-hora">
+                    <span class="form-label" id="mlHoraEtq">Hora límite de envío <span class="text-danger">*</span></span>
+                    <div class="ml-horas" role="group" aria-labelledby="mlHoraEtq">
+                        {% for h, etiqueta in horas_rapidas %}<button type="button" class="chip" data-hora="{{ h }}">{{ etiqueta }}</button>{% endfor %}
+                        <input type="time" id="mlHora" class="form-control" aria-label="Otra hora" required>
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label" for="mlFecha">Fecha de envío</label>
+                    <input type="date" id="mlFecha" class="form-control" value="{{ hoy|date:'Y-m-d' }}" min="{{ hoy|date:'Y-m-d' }}">
+                </div>
+            </div>
+        </section>
+
+        <!-- 02 Productos -->
+        <section class="card" aria-labelledby="mlPaso2">
+            <div class="card-header">
+                <span class="card-title-row"><span class="step-num">02</span><span id="mlPaso2">Productos del paquete</span></span>
+                <label class="form-check m-0 ml-otros"><input type="checkbox" class="form-check-input" id="mlOtros"> Mostrar otros productos</label>
+            </div>
+            <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
+                <label class="search-field">
+                    <i class="bi bi-search"></i>
+                    <input type="search" id="mlBuscar" class="form-control" placeholder="Buscar producto o SKU" aria-label="Buscar producto">
+                </label>
+                <div class="ml-productos" id="mlProductos" aria-live="polite"></div>
+            </div>
+            <div class="table-responsive">
+                <table class="table ml-renglones">
+                    <thead><tr><th>Producto</th><th style="width: 150px;">Cantidad</th>{% if con_montos %}<th class="text-end">Subtotal</th>{% endif %}<th style="width: 52px;"></th></tr></thead>
+                    <tbody id="mlRenglones"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 03 Notas -->
+        <section class="card" aria-labelledby="mlPaso3">
+            <div class="card-header"><span class="card-title-row"><span class="step-num">03</span><span id="mlPaso3">Notas de empaque · opcional</span></span></div>
+            <div class="card-body">
+                <textarea id="mlNotas" class="form-control" rows="2" maxlength="500" placeholder="Ej. Doble burbuja, caja reforzada, incluir factura"></textarea>
+            </div>
+        </section>
+    </div>
+
+    <aside class="pos-aside" aria-label="Resumen del paquete">
+        <section class="total-panel ml-resumen">
+            <span class="total-panel-label"><span class="ml-badge">Mercado Libre</span></span>
+            <dl class="calc-list">
+                <div><dt>Productos</dt><dd id="mlConteo">0</dd></div>
+                <div><dt>Piezas</dt><dd id="mlPiezas">0</dd></div>
+                <div><dt>Enviar antes de</dt><dd id="mlLimiteTxt">—</dd></div>
+            </dl>
+            {% if con_montos %}
+            <span class="total-panel-label" style="margin-top: 10px;">Total del paquete</span>
+            <h2 id="mlTotal" class="total-panel-value">$0.00</h2>
+            {% endif %}
+            <button type="submit" class="btn btn-lg w-100" id="mlConfirmar"><i class="bi bi-box-seam"></i> {% if venta_edicion %}Guardar cambios{% else %}Confirmar paquete{% endif %}</button>
+        </section>
+    </aside>
+</form>
+
+{{ productos_ml|json_script:"ml-productos" }}
+{% if inicial %}{{ inicial|json_script:"ml-inicial" }}{% endif %}
+<script>
+    window.ML_POS = {
+        url: "{% if venta_edicion %}{% url 'editar_paquete_ml' venta_edicion.id_venta %}{% else %}{% url 'paquete_ml' %}{% endif %}",
+        conMontos: {{ con_montos|yesno:'true,false' }},
+    };
+</script>
+<script src="{% static 'gestion/js/ml-paquete.js' %}"></script>
+{% endblock %}

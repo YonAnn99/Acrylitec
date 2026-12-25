@@ -19,7 +19,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.auth.password_validation import validate_password
@@ -174,6 +174,11 @@ def puede(user, permiso):
 
 def requiere_permiso(permiso):
     return user_passes_test(lambda u: puede(u, permiso), login_url='/sin-permiso/')
+
+
+def oculta_montos(user, venta):
+    """Los montos de un paquete de Mercado Libre solo los ve quien tiene el permiso."""
+    return venta.canal == 'mercado_libre' and not puede(user, 'ver_mercado_libre')
 
 
 @login_required
@@ -836,12 +841,17 @@ def _guardar_pedido(request, data, venta=None):
                     f'Stock insuficiente para "{producto.nombre}". '
                     f'Disponible: {producto.stock_actual}, solicitado: {cantidad}.')
 
+            alto = _decimal(item.get('alto') or 0)
+            if alto < 0:
+                raise ValueError('El alto no puede ser negativo.')
+
             DetalleVenta.objects.create(
                 id_venta=venta,
                 id_producto=producto,
                 cantidad=cantidad,
                 largo_pza=_decimal(item.get('largo')),
                 ancho_pza=_decimal(item.get('ancho')),
+                alto_pza=alto if alto > 0 else None,
                 espesor_mm=_decimal(item.get('espesor')),
                 minutos_lazer=int(_decimal(item.get('minutos_laser'))),
                 subtotal=subtotal,
@@ -914,6 +924,10 @@ def nuevo_pedido(request):
 def editar_venta(request, pk):
     """Abre la venta en el punto de venta para cambiarla (mientras no esté entregada)."""
     venta = get_object_or_404(Ventas, pk=pk)
+    if venta.canal == 'mercado_libre':
+        if request.method == 'POST':
+            return JsonResponse({'ok': False, 'error': 'Este paquete de Mercado Libre se edita en su propia pantalla.'})
+        return redirect('editar_paquete_ml', pk=pk)
     if not _venta_editable(venta):
         msg = ('Esta venta ya fue entregada y no se puede editar.' if venta.estatus == 'entregada'
                else 'Esta venta es del formato anterior y no se puede editar en el punto de venta.')
@@ -931,6 +945,7 @@ def editar_venta(request, pk):
         'producto_detalle': det.id_producto.detalle or '',
         'largo': float(det.largo_pza or 0),
         'ancho': float(det.ancho_pza or 0),
+        'alto': float(det.alto_pza or 0),
         'espesor': float(det.espesor_mm or 0),
         'minutos_laser': det.minutos_lazer or 0,
         'cantidad': det.cantidad,
@@ -997,16 +1012,23 @@ def _forma_pago_valida(valor):
 
 def _desglose_venta(venta):
     """Renglones y resumen (subtotal, descuento, IVA) para el ticket detallado."""
-    def _linea(producto, material, cantidad, largo, ancho, espesor, minutos, importe):
+    def _linea(producto, material, cantidad, largo, ancho, espesor, minutos, importe, alto=None):
         cantidad = cantidad or 1
         largo = Decimal(largo or 0)
         ancho = Decimal(ancho or 0)
+        alto = Decimal(alto or 0)
+        medidas = ''
+        if largo > 0 and ancho > 0:
+            medidas = f'{largo.normalize():f} × {ancho.normalize():f}'
+            if alto > 0:
+                medidas += f' × {alto.normalize():f}'
+            medidas += ' cm'
         importe = Decimal(importe or 0)
         return {
             'nombre': producto.nombre if producto else '—',
             'detalle': producto.detalle if producto else '',
             'material': material.descripcion if material else '',
-            'medidas': f'{largo.normalize():f} × {ancho.normalize():f} cm' if largo > 0 and ancho > 0 else '',
+            'medidas': medidas,
             'espesor': format(Decimal(espesor).normalize(), 'f') if espesor else '',
             'minutos': minutos or 0,
             'cantidad': cantidad,
@@ -1024,7 +1046,7 @@ def _desglose_venta(venta):
 
     lineas = [
         _linea(d.id_producto, d.id_material, d.cantidad, d.largo_pza, d.ancho_pza,
-               d.espesor_mm, d.minutos_lazer, d.subtotal)
+               d.espesor_mm, d.minutos_lazer, d.subtotal, d.alto_pza)
         for d in venta.detalles.all()
     ]
     subtotal = sum(d.subtotal for d in venta.detalles.all()) or Decimal('0')
@@ -1043,11 +1065,14 @@ def lista_ventas(request):
         'id_cotizacion__id_producto',
         'id_cliente',
     ).prefetch_related('detalles__id_producto').order_by('-fecha_venta', '-id_venta')
+    from .views_ml import CANALES_FILTRO, PERIODOS, filtrar_ventas, resumen_ml
+    ventas, filtros = filtrar_ventas(request, ventas)
+    ve_ml = puede(request.user, 'ver_mercado_libre')
 
     total_ingresos = sum(
         _total_venta(v)
         for v in ventas
-        if v.estatus in ESTATUS_COBRADO
+        if v.estatus in ESTATUS_COBRADO and (ve_ml or v.canal != 'mercado_libre')
     )
 
     resumen = {
@@ -1062,9 +1087,13 @@ def lista_ventas(request):
         v.total_calculado = _total_venta(v)
         v.cliente_nombre  = _cliente_nombre(v)
         v.producto_nombre = _producto_nombre(v)
+        v.sin_montos = v.canal == 'mercado_libre' and not ve_ml
 
-    return render(request, 'gestion/ventas_list.html',
-                  {'ventas': ventas, 'resumen': resumen})
+    return render(request, 'gestion/ventas_list.html', {
+        'ventas': ventas, 'resumen': resumen, 'filtros': filtros,
+        'periodos': PERIODOS, 'canales': CANALES_FILTRO, 'estados_envio': Ventas.ESTADOS_ENVIO,
+        'resumen_ml': resumen_ml(ventas) if ve_ml and filtros['canal'] == 'mercado_libre' else None,
+    })
 
 
 def _venta_con_ticket(pk):
@@ -1289,6 +1318,8 @@ def _render_ticket(request, datos, **extra):
 def ticket_venta(request, pk):
     """Ticket para impresora térmica de 80 o 58 mm (con el diálogo de impresión)."""
     venta, cliente_tel = _venta_con_ticket(pk)
+    if oculta_montos(request.user, venta):
+        return redirect('sin_permiso')
     lineas, resumen = _desglose_venta(venta)
     cfg = ConfiguracionTicket.get_config()
     datos = _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, _qr_url(request, venta, cfg))
@@ -1299,6 +1330,8 @@ def ticket_venta(request, pk):
 def ticket_venta_json(request, pk):
     """El mismo ticket en JSON, para imprimir directo por Bluetooth o USB (ESC/POS)."""
     venta, cliente_tel = _venta_con_ticket(pk)
+    if oculta_montos(request.user, venta):
+        return JsonResponse({'ok': False, 'error': 'Sin permiso.'}, status=403)
     lineas, resumen = _desglose_venta(venta)
     cfg = ConfiguracionTicket.get_config()
     datos = _ticket_datos(venta, cliente_tel, lineas, resumen, cfg, _qr_url(request, venta, cfg))
@@ -1309,6 +1342,18 @@ def ticket_venta_json(request, pk):
 @login_required
 def detalle_venta(request, pk):
     venta, cliente_tel = _venta_con_ticket(pk)
+    urgencia = ''
+    if venta.canal == 'mercado_libre':
+        from .views_ml import urgencia as _urgencia
+        urgencia = _urgencia(venta) if venta.estado_envio == 'pendiente_empaque' else ''
+        if oculta_montos(request.user, venta):
+            # Hoja de empaque: qué lleva el paquete y para cuándo, sin montos
+            return render(request, 'gestion/ml_hoja_empaque.html', {
+                'venta': venta,
+                'detalles': venta.detalles.order_by('id_detalle'),
+                'editable': _venta_editable(venta),
+                'urgencia': urgencia,
+            })
 
     # Stepper de progreso
     iconos = ['📝', '🔧', '💰', '📦', '✅']
@@ -1340,12 +1385,16 @@ def detalle_venta(request, pk):
         'cfg':          cfg,
         't':            datos_ticket,
         'qr_img':       _qr_imagen(datos_ticket['qr_url']),
+        'urgencia':     urgencia,
     })
 
 
 @login_required
 def actualizar_estatus_venta(request, pk):
     venta = get_object_or_404(Ventas, pk=pk)
+    if venta.canal == 'mercado_libre':
+        messages.info(request, 'Cambia el paquete con los botones de envío.')
+        return redirect('detalle_venta', pk=pk)
     if request.method == 'POST':
         nuevo = request.POST.get('estatus')
         if nuevo in ESTATUS_ORDEN:
@@ -1359,6 +1408,9 @@ def actualizar_estatus_venta(request, pk):
 @login_required
 def actualizar_abono_venta(request, pk):
     venta = get_object_or_404(Ventas, pk=pk)
+    if venta.canal == 'mercado_libre':
+        messages.info(request, 'El paquete de Mercado Libre lo cobra Mercado Libre.')
+        return redirect('detalle_venta', pk=pk)
     if request.method == 'POST':
         nuevo_abono_str = request.POST.get('monto_abonado')
         try:
@@ -1593,6 +1645,7 @@ def pantalla_pendientes(request):
     # Traemos los mismos pedidos activos que el Dashboard
     pedidos_activos_qs = (Ventas.objects
                           .filter(estatus__in=['pagada', 'en_produccion'])
+                          .exclude(canal='mercado_libre')
                           .select_related('id_cotizacion__id_cliente',
                                           'id_cotizacion__id_producto',
                                           'id_cliente')
@@ -1605,8 +1658,26 @@ def pantalla_pendientes(request):
         v.producto_nombre = _producto_nombre(v)
         pedidos_activos.append(v)
 
+    # Paquetes de Mercado Libre por empacar o listos: primero el que vence antes
+    from .views_ml import urgencia
+    ahora = timezone.now()
+    paquetes_ml = list(Ventas.objects
+                       .filter(canal='mercado_libre', estado_envio__in=['pendiente_empaque', 'empaquetado'])
+                       .exclude(estatus='entregada')
+                       .prefetch_related('detalles__id_producto')
+                       .order_by(F('ml_limite_envio').asc(nulls_last=True), 'id_venta'))
+    for v in paquetes_ml:
+        v.urgencia = urgencia(v, ahora) if v.estado_envio == 'pendiente_empaque' else ''
+        v.renglones = [(d.id_producto.nombre, d.cantidad) for d in v.detalles.all()]
+        v.piezas = sum(c for _, c in v.renglones)
+        v.otro_dia = bool(v.ml_limite_envio) and timezone.localtime(v.ml_limite_envio).date() != timezone.localdate()
+    # Pendientes arriba; los ya empaquetados después
+    paquetes_ml.sort(key=lambda v: v.estado_envio == 'empaquetado')
+
     return render(request, 'gestion/pantalla_pendientes.html', {
         'pedidos_activos': pedidos_activos,
+        'paquetes_ml': paquetes_ml,
+        'ml_pendientes': sum(1 for v in paquetes_ml if v.estado_envio == 'pendiente_empaque'),
     })
 
 

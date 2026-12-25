@@ -3641,3 +3641,290 @@ html[data-beui-vt] .dock-pill {
 .recorte-pie { justify-content: space-between; }
 .recorte-girar { display: flex; gap: 6px; }
 
+/* ── POS: artículo con vista previa 3D ─────────────────────────── */
+.articulo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.articulo-campos { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.vista3d {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--clr-border);
+  border-radius: var(--radius-md);
+  background: #121212;
+  color: #F2EFEA;
+  min-width: 0;
+}
+.vista3d-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vista3d-titulo { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.vista3d-titulo .text-muted { color: #968F87 !important; }
+.vista3d-vivo { font-size: 0.75rem; color: #93D8B2; display: inline-flex; gap: 6px; align-items: center; }
+.vista3d-vivo span { animation: vista3d-pulso 1.8s ease-in-out infinite; }
+@keyframes vista3d-pulso { 50% { opacity: 0.35; } }
+
+.vista3d-botones { display: flex; gap: 6px; flex-wrap: wrap; }
+.vista3d-botones .btn {
+  background: #1E1D1B;
+  border: 1px solid #2F2C28;
+  color: #D9D4CC;
+  font-size: 0.75rem;
+  padding: 4px 10px;
+  min-height: 30px;
+}
+.vista3d-botones .btn:hover { background: #2A2825; color: #fff; }
+.vista3d-botones .btn[aria-pressed="true"] { border-color: #C9A45C; color: #E6C98B; }
+
+.vista3d-lienzo {
+  position: relative;
+  height: 300px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #232220 0%, #121212 75%);
+  cursor: grab;
+  touch-action: none;
+}
+.vista3d-lienzo:active { cursor: grabbing; }
+.vista3d-lienzo canvas { display: block; }
+.vista3d-etiquetas { position: absolute !important; inset: 0; }
+.vista3d-aviso {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 20px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: #968F87;
+  z-index: 2;
+  pointer-events: none;
+}
+.vista3d-aviso[hidden] { display: none; }
+.vista3d-placa {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  font-size: 0.6875rem;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(201, 164, 92, 0.14);
+  color: #E6C98B;
+  pointer-events: none;
+}
+.cota-3d {
+  font: 600 0.6875rem/1 var(--font-mono, monospace);
+  color: #F2EFEA;
+  background: rgba(18, 18, 18, 0.82);
+  border: 1px solid rgba(201, 164, 92, 0.65);
+  border-radius: 6px;
+  padding: 3px 6px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.vista3d-datos {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px 14px;
+  font-size: 0.75rem;
+}
+.vista3d-datos dt { font-weight: 400; color: #968F87; }
+.vista3d-datos dd { margin: 2px 0 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: #F2EFEA; }
+.vista3d-datos > div:first-child dd { color: #E6C98B; font-weight: 600; }
+
+.calc-material {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--clr-surface-alt);
+}
+.calc-material strong { font-family: var(--font-mono); font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) { .vista3d-vivo span { animation: none; } }
+
+/* ── Control Láser ─────────────────────────────────────────────── */
+.laser-layout { display: flex; flex-direction: column; gap: 16px; }
+.laser-form { display: flex; flex-direction: column; gap: 16px; }
+.laser-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+[data-solo-tiempo][hidden] { display: none; }
+.laser-trabajo { position: relative; }
+.laser-trabajo-campo { position: relative; display: flex; align-items: center; }
+.laser-trabajo-campo .form-control { padding-right: 132px; }
+.laser-chip {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--clr-success-bg);
+  color: var(--clr-success);
+}
+.laser-chip[hidden] { display: none; }
+.laser-chip button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.laser-chip button:hover { background: rgba(0, 0, 0, 0.12); }
+.laser-sugerencias {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--clr-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--clr-surface);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+}
+.laser-sugerencias[hidden] { display: none; }
+.laser-sugerencias li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.laser-sugerencias li:hover, .laser-sugerencias li[aria-selected="true"] { background: var(--clr-surface-alt); }
+.laser-sug-precio { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--clr-text-muted); }
+.laser-unidad { flex: 0 0 auto; width: auto; max-width: 128px; }
+.laser-vista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--clr-surface-alt);
+  border: 1px solid var(--clr-border);
+}
+.laser-vista > div { display: flex; flex-direction: column; gap: 2px; }
+.laser-vista strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.0625rem; }
+.laser-vista-total { margin-left: auto; text-align: right; }
+.laser-vista-total strong { font-family: var(--font-serif); font-size: 1.75rem; line-height: 1; }
+.laser-acciones { display: flex; justify-content: flex-end; gap: 10px; }
+.laser-badge { margin-left: 4px; font-size: 0.6875rem; }
+.laser-tabla td { vertical-align: middle; }
+.laser-acciones-fila { white-space: nowrap; text-align: right; }
+
+.laser-filtros .card-body { display: flex; flex-direction: column; gap: 14px; }
+.laser-periodos { display: flex; flex-wrap: wrap; gap: 8px; }
+.laser-periodos .chip { cursor: pointer; }
+.laser-rango { display: contents; }
+.laser-rango[hidden] { display: none; }
+.laser-kpis { margin: 16px 0; }
+.laser-desglose { display: flex; flex-direction: column; gap: 4px; }
+.laser-desglose > div:not(.kpi-label) { display: flex; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
+.laser-desglose strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.laser-paginas { display: flex; justify-content: center; align-items: center; gap: 12px; }
+
+.laser-ajustes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; align-items: start; }
+.laser-nota { font-size: 0.8125rem; margin: 0 0 12px; }
+.laser-lista { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.laser-lista li.inactiva { opacity: 0.55; }
+.laser-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.laser-fila > .form-control[name="nombre"] { flex: 1 1 180px; min-width: 0; }
+.laser-precio { flex: 0 1 220px; }
+.laser-precio .form-control, .laser-seg .form-control { min-width: 84px; }
+.laser-seg { flex: 0 1 150px; }
+.laser-orden { flex: 0 0 72px; }
+.laser-check { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; }
+.laser-nueva { padding-top: 14px; border-top: 1px dashed var(--clr-border); }
+@media (max-width: 640px) { .laser-vista-total { margin-left: 0; text-align: left; } }
+
+/* ── Mercado Libre ─────────────────────────────────────────────── */
+.ml-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: 999px;
+  background: #FFE600; color: #111;
+  font-family: var(--font-sans, inherit); font-size: 0.75rem; font-weight: 700;
+  letter-spacing: 0.02em; vertical-align: middle; white-space: nowrap;
+}
+.page-title .ml-badge { font-size: 0.875rem; margin-left: 6px; }
+.ml-badge--sm { font-size: 0.6875rem; padding: 0 7px; margin-top: 4px; }
+.ml-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #FFE600; box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.canal-pos { align-self: flex-end; }
+.canal-pos .btn { display: inline-flex; align-items: center; gap: 8px; }
+.seg.canal-pos > .canal-ml.active { background: #FFE600 !important; color: #111 !important; font-weight: 600; }
+.seg.canal-pos > .canal-ml.active .ml-dot { background: #111; box-shadow: none; }
+.ml-tabla .ml-inactivo td:not(:first-child) { opacity: .55; }
+.ml-tabla .input-group { min-width: 140px; }
+tr.is-ml td:first-child { box-shadow: inset 3px 0 0 #FFE600; }
+
+/* Paquete (POS) */
+.ml-envio { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+.ml-envio .ml-hora { grid-column: 1 / -1; }
+.ml-horas { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ml-horas .chip { cursor: pointer; font-family: var(--font-mono); }
+.ml-horas input[type="time"] { width: auto; min-width: 140px; }
+.ml-otros { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; cursor: pointer; }
+.ml-productos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; max-height: 360px; overflow-y: auto; }
+.ml-prod {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 8px; border-radius: 14px; min-height: 64px;
+  background: var(--clr-surface-alt); border: 1px solid var(--clr-border); color: var(--clr-text);
+  cursor: pointer; transition: border-color .15s, transform .1s;
+}
+.ml-prod:hover { border-color: var(--clr-text-muted); }
+.ml-prod:active { transform: scale(.98); }
+.ml-prod.is-en { border-color: #FFE600; box-shadow: inset 0 0 0 1px #FFE600; }
+.ml-prod[disabled] { opacity: .45; cursor: not-allowed; }
+.ml-prod img, .ml-prod-ph { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+.ml-prod-ph { display: grid; place-items: center; background: var(--clr-surface); color: var(--clr-text-muted); }
+.ml-prod-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ml-prod-txt strong { font-weight: 600; font-size: 0.875rem; line-height: 1.2; }
+.ml-prod-txt small { color: var(--clr-text-muted); font-size: 0.75rem; }
+.ml-prod-precio { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.ml-cant { display: flex; align-items: center; gap: 4px; }
+.ml-cant input { width: 64px; text-align: center; }
+.ml-resumen .btn-lg { margin-top: 14px; background: var(--clr-on-accent); color: var(--clr-accent); border-color: transparent; }
+.ml-resumen .btn-lg:hover { opacity: .9; }
+
+/* Envío (detalle) */
+.ml-envio-card .card-header { gap: 10px; }
+.ml-estado { font-weight: 600; }
+.ml-estado-pendiente_empaque { background: #FFE600; color: #111; }
+.ml-estado-empaquetado { background: var(--clr-info-bg); color: var(--clr-info); }
+.ml-estado-enviado { background: var(--clr-success-bg); color: var(--clr-success); }
+.ml-urge-urgente { color: var(--clr-warning); font-weight: 700; }
+.ml-urge-vencido { color: var(--clr-danger); font-weight: 700; }
+.ml-notas { padding: 10px 12px; border-radius: 12px; background: var(--clr-surface-alt); font-size: 0.875rem; }
+.ml-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.ml-acciones .btn:not(.btn-sm) { flex: 1 1 180px; min-height: 48px; }
+
+/* Ventas */
+.ventas-filtros { margin-bottom: 16px; }
+.ventas-filtros .ventas-limpiar { align-self: end; min-height: 44px; }
+.ml-reporte { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.ml-reporte-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; }
+.ml-reporte-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+#tituloEnvio { display: inline-flex; align-items: center; gap: 8px; }

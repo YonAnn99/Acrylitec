@@ -57,6 +57,9 @@
                 <a class="side-link" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener">
                     <i class="bi bi-display"></i><span>Monitor de taller</span><i class="bi bi-box-arrow-up-right ext" aria-hidden="true"></i>
                 </a>
+                <a class="side-link {% if url_name|slice:':6' == 'laser_' %}active{% endif %}" href="{% url 'laser_registro' %}" {% if url_name == 'laser_registro' %}aria-current="page"{% endif %}>
+                    <i class="bi bi-cpu"></i><span>Control Láser</span>
+                </a>
             </div>
 
             <div class="nav-group">
@@ -200,6 +203,7 @@
         <a class="sheet-tile {% if url_name == 'catalogo_admin' %}active{% endif %}" href="{% url 'catalogo_admin' %}" style="--i: 6;"><i class="bi bi-shop-window"></i><span>Catálogo</span></a>
         {% endif %}
         <a class="sheet-tile" href="{% url 'pantalla_pendientes' %}" target="_blank" rel="noopener" style="--i: 6;"><i class="bi bi-display"></i><span>Monitor</span></a>
+        <a class="sheet-tile {% if url_name|slice:':6' == 'laser_' %}active{% endif %}" href="{% url 'laser_registro' %}" style="--i: 7;"><i class="bi bi-cpu"></i><span>Control Láser</span></a>
         <button class="sheet-tile" type="button" data-instalar-app hidden style="--i: 7;"><i class="bi bi-download"></i><span>Instalar app</span></button>
     </div>
     <div class="dock-sheet-foot">

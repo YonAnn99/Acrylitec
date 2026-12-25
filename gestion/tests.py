@@ -7,7 +7,8 @@ from django.urls import reverse
 
 from .models import (
     CategoriaCatalogo, Clientes, FotoProducto, ConfiguracionCatalogo, ConfiguracionTicket, DetalleVenta, EventoCatalogo,
-    ProductoCatalogo, Productos, VarianteCatalogo, Ventas,
+    MaquinaLaser, PiezaLaser, ProductoCatalogo, Productos, RegistroLaser, TarifaLaser,
+    VarianteCatalogo, Ventas,
 )
 
 
@@ -1087,4 +1088,314 @@ class FotosProductoTests(TestCase):
         self.assertEqual(datos[0]['fotos'], [f'/media/{f.archivo}' for f in p.fotos.all()])
         self.client.post(reverse('eliminar_producto', args=[p.pk]))
         self.assertFalse(FotoProducto.objects.exists())
+
+
+class AltoArticuloTests(TestCase):
+    """Alto opcional del renglón: vacío = placa; con valor = caja (sale en detalle y ticket)."""
+    def setUp(self):
+        self.medida = Productos.objects.create(nombre='Caja a medida')
+        self.client.force_login(User.objects.create_superuser('jefe', password='x'))
+
+    def _post(self, url=None, **renglon):
+        base = {'producto_id': self.medida.pk, 'cantidad': 1, 'largo': 20, 'ancho': 20,
+                'espesor': 3, 'minutos_laser': 7, 'subtotal': 500}
+        base.update(renglon)
+        return self.client.post(url or reverse('nuevo_pedido'), content_type='application/json',
+                                data=json.dumps({'estatus': 'en_produccion', 'carrito': [base]})).json()
+
+    def test_guarda_alto_y_lo_muestra_en_detalle_y_ticket(self):
+        data = self._post(alto=25)
+        self.assertTrue(data['ok'], data)
+        venta = Ventas.objects.get(pk=data['venta_id'])
+        self.assertEqual(venta.detalles.get().alto_pza, Decimal('25'))
+        self.assertContains(self.client.get(reverse('detalle_venta', args=[venta.pk])), '20 × 20 × 25 cm')
+        ticket = self.client.get(reverse('ticket_venta', args=[venta.pk]), {'sin_imprimir': 1})
+        self.assertContains(ticket, '20 × 20 × 25 cm')
+        texto = ticket.content.decode()
+        for interno in ('Tramo', 'tramo', 'm²', '7 min'):
+            self.assertNotIn(interno, texto)
+        # Al editar, el POS recibe el alto
+        resp = self.client.get(reverse('editar_venta', args=[venta.pk]))
+        self.assertEqual(resp.context['pedido_inicial']['carrito'][0]['alto'], 25.0)
+
+    def test_sin_alto_es_placa(self):
+        data = self._post(ancho=10)
+        venta = Ventas.objects.get(pk=data['venta_id'])
+        self.assertIsNone(venta.detalles.get().alto_pza)
+        self.assertContains(self.client.get(reverse('detalle_venta', args=[venta.pk])), '20 × 10 cm')
+
+    def test_alto_negativo_no_crea_venta(self):
+        data = self._post(alto=-5)
+        self.assertFalse(data['ok'])
+        self.assertFalse(Ventas.objects.exists())
+
+
+class ControlLaserTests(TestCase):
+    """Control Láser: el cajero registra sin ver dinero; el admin ve montos y cortes."""
+    def setUp(self):
+        TarifaLaser.objects.all().delete()
+        MaquinaLaser.objects.all().delete()
+        self.tarifa = TarifaLaser.objects.create(nombre='Estándar', precio_minuto=Decimal('15.00'), predeterminada=True)
+        self.cara = TarifaLaser.objects.create(nombre='Grabado detallado', precio_minuto=Decimal('40.00'))
+        self.maquina = MaquinaLaser.objects.create(nombre='Láser 1')
+        self.pieza = PiezaLaser.objects.create(nombre='Llavero 5cm', precio_unitario=Decimal('25.37'), segundos_estimados=30)
+        self.admin = User.objects.create_superuser('jefe', password='x')
+        self.cajero = User.objects.create_user('cajero', password='x')
+
+    def _registrar(self, **datos):
+        base = {'modalidad': 'tiempo', 'maquina': self.maquina.pk, 'descripcion': 'Letras 3mm',
+                'cantidad': 100, 'tiempo': 45, 'unidad': 'seg'}
+        base.update(datos)
+        return self.client.post(reverse('laser_registrar'), json.dumps(base), content_type='application/json').json()
+
+    def test_calculo_por_tiempo_y_fijo(self):
+        self.client.force_login(self.admin)
+        data = self._registrar()
+        self.assertTrue(data['ok'], data)
+        r = RegistroLaser.objects.get()
+        self.assertEqual(r.segundos_totales, Decimal('4500'))
+        self.assertEqual(r.total, Decimal('1125.00'))
+        self.assertEqual(data['registro']['total'], '$1,125.00')
+        self.assertIn('75.00 min (1 h 15 min)', data['registro']['tiempo'])
+        self._registrar(tiempo='1.5', unidad='min', cantidad=2)
+        self.assertEqual(RegistroLaser.objects.latest('id_registro').segundos_por_pieza, Decimal('90'))
+        self._registrar(modalidad='fijo', pieza=self.pieza.pk, cantidad=100)
+        fijo = RegistroLaser.objects.get(modalidad='fijo')
+        self.assertEqual(fijo.total, Decimal('2537.00'))
+        self.assertEqual(fijo.descripcion, 'Llavero 5cm')
+
+    def test_cajero_no_ve_ni_elige_montos(self):
+        self.client.force_login(self.cajero)
+        data = self._registrar(tarifa=self.cara.pk, creado_en='2020-01-01T10:00')
+        self.assertTrue(data['ok'], data)
+        for clave in ('total', 'precio_aplicado', 'tarifa'):
+            self.assertNotIn(clave, data['registro'])
+        r = RegistroLaser.objects.get()
+        self.assertEqual(r.tarifa, self.tarifa)        # se ignora la tarifa que manda
+        self.assertEqual(r.creado_en.year, timezone_hoy().year)  # y la fecha
+        self.assertEqual(r.creado_por, self.cajero)
+        pagina = self.client.get(reverse('laser_registro'))
+        self.assertContains(pagina, 'Llavero 5cm')
+        for monto in ('25.37', '15.00', '40.00', '1,125', 'laser-precios', 'Costo total'):
+            self.assertNotContains(pagina, monto)
+        self.assertEqual(pagina.context['piezas_lista'], [{'id': self.pieza.pk, 'nombre': 'Llavero 5cm', 'segundos': 30}])
+        self.assertNotContains(pagina, 'data-modo')  # un solo formulario, sin pestañas
+
+    def test_cajero_sin_acceso_a_admin(self):
+        resp = self.client.post(reverse('laser_registrar'), '{}', content_type='application/json')
+        self.assertEqual(resp.status_code, 302)  # sin sesión: al login
+        self.assertFalse(RegistroLaser.objects.exists())
+        self.client.force_login(self.admin)
+        self._registrar()
+        r = RegistroLaser.objects.get()
+        self.client.force_login(self.cajero)
+        for url in (reverse('laser_historial'), reverse('laser_ajustes'), reverse('laser_reporte'),
+                    reverse('laser_ticket'), reverse('laser_ticket_json'), reverse('laser_editar', args=[r.pk])):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, url)
+            self.assertTrue(resp.url.startswith('/sin-permiso/'), url)
+        self.client.post(reverse('laser_eliminar', args=[r.pk]))
+        self.assertTrue(RegistroLaser.objects.exists())
+        # El cajero solo ve lo suyo de hoy en su lista
+        self.assertEqual(self.client.get(reverse('laser_registro')).context['hoy'], [])
+
+    def test_historial_kpis_editar_eliminar_y_corte(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        self.client.force_login(self.admin)
+        self._registrar()                                                    # $1,125 hoy
+        self._registrar(modalidad='fijo', pieza=self.pieza.pk, cantidad=10)  # $253.70 hoy
+        viejo = self._registrar(creado_en=(timezone.localtime() - timedelta(days=40)).strftime('%Y-%m-%dT%H:%M'))
+        self.assertTrue(viejo['ok'])
+        ctx = self.client.get(reverse('laser_historial'), {'periodo': 'hoy'}).context
+        self.assertEqual(ctx['resumen']['general']['total'], Decimal('1378.70'))
+        self.assertEqual(ctx['resumen']['tiempo']['total'], Decimal('1125.00'))
+        self.assertEqual(ctx['resumen']['general']['piezas'], 110)
+        solo_fijo = self.client.get(reverse('laser_historial'), {'periodo': 'hoy', 'modalidad': 'fijo'}).context
+        self.assertEqual(solo_fijo['resumen']['general']['total'], Decimal('253.70'))
+        hoy = timezone.localdate()
+        rango = self.client.get(reverse('laser_historial'), {
+            'periodo': 'rango', 'desde': (hoy - timedelta(days=60)).isoformat(), 'hasta': hoy.isoformat()}).context
+        self.assertEqual(rango['resumen']['general']['n'], 3)
+
+        # Editar con otra tarifa vuelve a calcular
+        r = RegistroLaser.objects.filter(modalidad='tiempo').first()
+        r.segundos_por_pieza = Decimal('60.00')
+        r.save()
+        self.assertEqual(self.client.get(reverse('laser_editar', args=[r.pk])).context['inicial']['tiempo'], '60')
+        resp = self.client.post(reverse('laser_editar', args=[r.pk]), json.dumps({
+            'modalidad': 'tiempo', 'maquina': self.maquina.pk, 'descripcion': 'Letras', 'cantidad': 100,
+            'tiempo': 45, 'unidad': 'seg', 'tarifa': self.cara.pk}), content_type='application/json').json()
+        self.assertTrue(resp['ok'], resp)
+        r.refresh_from_db()
+        self.assertEqual(r.total, Decimal('3000.00'))
+
+        # Corte: hoja y ticket
+        self.assertContains(self.client.get(reverse('laser_reporte'), {'periodo': 'mes'}), 'TOTAL')
+        ticket = self.client.get(reverse('laser_ticket_json'), {'periodo': 'hoy'}).json()['ticket']
+        self.assertEqual(ticket['totales'][-1]['valor'], self.client.get(
+            reverse('laser_historial'), {'periodo': 'hoy'}).context['resumen']['general']['total_texto'])
+        self.assertEqual(self.client.get(reverse('laser_ticket'), {'periodo': 'hoy', 'sin_imprimir': 1}).status_code, 200)
+
+        self.client.post(reverse('laser_eliminar', args=[r.pk]))
+        self.assertFalse(RegistroLaser.objects.filter(pk=r.pk).exists())
+
+    def test_una_sola_predeterminada_y_ajustes(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse('laser_ajustes'), {'tipo': 'tarifa', 'id': self.cara.pk, 'accion': 'predeterminada'})
+        self.assertEqual(list(TarifaLaser.objects.filter(predeterminada=True)), [self.cara])
+        self.client.post(reverse('laser_ajustes'), {'tipo': 'tarifa', 'id': self.cara.pk, 'accion': 'activar'})
+        self.cara.refresh_from_db()
+        self.assertTrue(self.cara.activa)  # la predeterminada no se desactiva
+        self.client.post(reverse('laser_ajustes'), {'tipo': 'pieza', 'nombre': 'Base trofeo', 'precio_unitario': '80'})
+        self.assertTrue(PiezaLaser.objects.filter(nombre='Base trofeo', precio_unitario=Decimal('80.00')).exists())
+        self.client.post(reverse('laser_ajustes'), {'tipo': 'maquina', 'nombre': 'Láser 3'})
+        self.assertTrue(MaquinaLaser.objects.filter(nombre='Láser 3').exists())
+
+    def test_validacion_no_guarda(self):
+        self.client.force_login(self.admin)
+        self.pieza.activa = False
+        self.pieza.save()
+        for datos in ({'cantidad': 0}, {'tiempo': 0}, {'cantidad': '2.5'}, {'descripcion': ''},
+                      {'modalidad': 'fijo', 'pieza': self.pieza.pk}, {'maquina': 999}):
+            self.assertFalse(self._registrar(**datos)['ok'], datos)
+        self.assertFalse(RegistroLaser.objects.exists())
+
+
+class MercadoLibreTests(TestCase):
+    """Paquetes de Mercado Libre: precio de la lista en el servidor, montos solo con permiso."""
+    def setUp(self):
+        self.llavero = Productos.objects.create(nombre='Llavero', precio_fijo=Decimal('50.00'), stock_actual=10,
+                                                en_mercado_libre=True, precio_ml=Decimal('79.90'), sku_ml='LLV-01')
+        self.letrero = Productos.objects.create(nombre='Letrero', precio_ml=Decimal('450.00'), en_mercado_libre=True)
+        self.normal = Productos.objects.create(nombre='Trofeo', precio_fijo=Decimal('300.00'), stock_actual=5)
+        self.admin = User.objects.create_superuser('jefe', password='x')
+        self.cajero = User.objects.create_user('cajero', password='x')
+
+    def _paquete(self, url=None, **datos):
+        base = {'referencia': 'COMPRADOR_23', 'hora_limite': '16:00', 'notas': 'Doble burbuja',
+                'renglones': [{'producto_id': self.llavero.pk, 'cantidad': 3},
+                              {'producto_id': self.letrero.pk, 'cantidad': 1}]}
+        base.update(datos)
+        return self.client.post(url or reverse('paquete_ml'), json.dumps(base), content_type='application/json').json()
+
+    def test_paquete_usa_precio_ml_y_congela(self):
+        self.client.force_login(self.cajero)
+        data = self._paquete(renglones=[{'producto_id': self.llavero.pk, 'cantidad': 3, 'subtotal': '1'}])
+        self.assertTrue(data['ok'], data)
+        v = Ventas.objects.get(pk=data['venta_id'])
+        self.assertEqual((v.canal, v.estatus, v.estado_envio, v.forma_pago), ('mercado_libre', 'pagada', 'pendiente_empaque', 'mercado_libre'))
+        self.assertEqual(v.detalles.get().subtotal, Decimal('239.70'))   # el servidor ignora el subtotal enviado
+        self.assertEqual(v.monto_abonado, Decimal('239.70'))
+        self.assertEqual(v.ml_notas, 'Doble burbuja')
+        from django.utils import timezone
+        limite = timezone.localtime(v.ml_limite_envio)
+        self.assertEqual((limite.date(), limite.hour), (timezone.localdate(), 16))
+        self.llavero.refresh_from_db()
+        self.assertEqual(self.llavero.stock_actual, 7)
+        # Cambiar la lista después no cambia el historial
+        self.llavero.precio_ml = Decimal('99.00')
+        self.llavero.save()
+        self.assertEqual(v.detalles.get().subtotal, Decimal('239.70'))
+
+    def test_validaciones(self):
+        self.client.force_login(self.cajero)
+        self.assertFalse(self._paquete(hora_limite='')['ok'])
+        self.assertFalse(self._paquete(renglones=[])['ok'])
+        sin_precio = Productos.objects.create(nombre='Caja a medida')
+        self.assertIn('precio de Mercado Libre', self._paquete(renglones=[{'producto_id': sin_precio.pk, 'cantidad': 1}])['error'])
+        self.assertFalse(self._paquete(renglones=[{'producto_id': self.llavero.pk, 'cantidad': 11}])['ok'])
+        self.assertEqual(Ventas.objects.count(), 0)
+
+    def test_cajero_no_ve_montos(self):
+        self.client.force_login(self.cajero)
+        resp = self.client.get(reverse('paquete_ml'))
+        self.assertNotContains(resp, '79.90')
+        self.assertNotContains(resp, 'mlTotal')
+        v = Ventas.objects.get(pk=self._paquete()['venta_id'])
+        detalle = self.client.get(reverse('detalle_venta', args=[v.pk]))
+        self.assertTemplateUsed(detalle, 'gestion/ml_hoja_empaque.html')
+        self.assertNotContains(detalle, '689.70')
+        self.assertContains(detalle, 'Doble burbuja')
+        self.assertEqual(self.client.get(reverse('ticket_venta', args=[v.pk])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('ticket_venta_json', args=[v.pk])).status_code, 403)
+        lista = self.client.get(reverse('lista_ventas') + '?canal=mercado_libre')
+        self.assertNotContains(lista, '689.70')
+        self.assertIsNone(lista.context['resumen_ml'])
+        self.assertEqual(self.client.get(reverse('lista_precios_ml')).status_code, 302)
+        self.assertEqual(self.client.get(reverse('exportar_ml')).status_code, 302)
+        # El abono y el estatus de un paquete no se cambian a mano
+        self.client.post(reverse('actualizar_abono_venta', args=[v.pk]), {'monto_abonado': '0'})
+        v.refresh_from_db()
+        self.assertEqual(v.monto_abonado, Decimal('689.70'))
+
+    def test_permiso_ve_montos_y_reportes(self):
+        self.cajero.user_permissions.add(Permission.objects.get(codename='ver_mercado_libre'))
+        self.client.force_login(self.cajero)
+        self.assertContains(self.client.get(reverse('paquete_ml')), '79.90')
+        self._paquete()
+        self.client.force_login(self.admin)
+        self._paquete(renglones=[{'producto_id': self.llavero.pk, 'cantidad': 1}])
+        Ventas.objects.create(estatus='pagada')   # venta directa: no entra al resumen ML
+        lista = self.client.get(reverse('lista_ventas') + '?canal=mercado_libre&periodo=hoy')
+        r = lista.context['resumen_ml']
+        self.assertEqual((r['paquetes'], r['unidades'], r['total'], r['promedio']), (2, 5, Decimal('769.60'), Decimal('384.80')))
+        self.assertEqual(len(lista.context['ventas']), 2)
+        directas = self.client.get(reverse('lista_ventas') + '?canal=directo')
+        self.assertEqual(len(directas.context['ventas']), 1)
+        csv_resp = self.client.get(reverse('exportar_ml') + '?formato=csv')
+        contenido = csv_resp.content.decode('utf-8-sig')
+        self.assertIn('LLV-01', contenido)
+        self.assertIn('79.90', contenido)
+        self.assertContains(self.client.get(reverse('exportar_ml')), '769.60')
+
+    def test_lista_de_precios(self):
+        self.client.force_login(self.admin)
+        pk = self.normal.pk
+        resp = self.client.post(reverse('lista_precios_ml'), {
+            'ids': [pk], f'activo_{pk}': '1', f'precio_{pk}': '349.5', f'sku_{pk}': 'TRF-9'})
+        self.assertEqual(resp.status_code, 302)
+        self.normal.refresh_from_db()
+        self.assertEqual((self.normal.en_mercado_libre, self.normal.precio_ml, self.normal.sku_ml), (True, Decimal('349.50'), 'TRF-9'))
+        # Activar sin precio no se permite y no cambia nada
+        self.client.post(reverse('lista_precios_ml'), {'ids': [pk], f'activo_{pk}': '1', f'precio_{pk}': ''})
+        self.normal.refresh_from_db()
+        self.assertEqual(self.normal.precio_ml, Decimal('349.50'))
+
+    def test_monitor_y_envio(self):
+        self.client.force_login(self.cajero)
+        v = Ventas.objects.get(pk=self._paquete(hora_limite='00:01')['venta_id'])
+        monitor = self.client.get(reverse('pantalla_pendientes'))
+        self.assertContains(monitor, 'ENVIAR ANTES DE')
+        self.assertContains(monitor, 'is-vencido')
+        self.assertNotContains(monitor, '689.70')
+        self.assertNotContains(monitor, f'VTA-{v.pk:04d}')
+        self.assertEqual(len(monitor.context['pedidos_activos']), 0)  # no sale en la lista de producción
+        self.client.post(reverse('cambiar_envio', args=[v.pk]), {'estado': 'empaquetado', 'volver': '/pantalla-taller/'})
+        v.refresh_from_db()
+        self.assertEqual((v.estado_envio, v.estatus), ('empaquetado', 'pagada'))
+        self.client.post(reverse('cambiar_envio', args=[v.pk]), {'estado': 'enviado'})
+        v.refresh_from_db()
+        self.assertEqual((v.estado_envio, v.estatus), ('enviado', 'entregada'))
+        self.assertEqual(len(self.client.get(reverse('pantalla_pendientes')).context['paquetes_ml']), 0)
+        # Ya enviado no se edita
+        self.assertFalse(self._paquete(url=reverse('editar_paquete_ml', args=[v.pk]))['ok'])
+
+    def test_editar_paquete(self):
+        self.client.force_login(self.cajero)
+        v = Ventas.objects.get(pk=self._paquete()['venta_id'])
+        self.assertRedirects(self.client.get(reverse('editar_venta', args=[v.pk])), reverse('editar_paquete_ml', args=[v.pk]))
+        data = self._paquete(url=reverse('editar_paquete_ml', args=[v.pk]),
+                             renglones=[{'producto_id': self.llavero.pk, 'cantidad': 1}], hora_limite='12:00')
+        self.assertTrue(data['ok'], data)
+        v.refresh_from_db()
+        self.assertEqual(v.monto_abonado, Decimal('79.90'))
+        self.llavero.refresh_from_db()
+        self.assertEqual(self.llavero.stock_actual, 9)
+        self.assertEqual(Ventas.objects.count(), 1)
+
+
+def timezone_hoy():
+    from django.utils import timezone
+    return timezone.localdate()
 
